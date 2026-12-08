@@ -171,22 +171,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Testa a conexão com os dados digitados e salva se der certo. */
-    fun saveSettings(host: String, port: Int, key: String, onDone: (Boolean) -> Unit) {
+    fun saveSettings(host: String, port: Int, key: String, onDone: (Boolean) -> Unit) =
+        pair(listOf(host.trim()), port, key, onDone)
+
+    /**
+     * Tenta cada endereço (o QR code do PC traz todos) e salva o primeiro que responder.
+     * Endereços da rede de casa vêm antes dos do Tailscale.
+     */
+    fun pair(hosts: List<String>, port: Int, key: String, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
-            val test = RcClient(host, port, key)
-            try {
-                val status = test.status()
-                val s = _state.value.settings.copy(host = host.trim(), port = port, key = key.trim())
-                prefs.save(s)
-                client = test
-                _state.update { it.copy(settings = s, status = status, online = true, error = null, showSettings = false) }
-                rememberWakeInfo(status)
-                _messages.emit("Conectado a ${status.hostname}.")
-                onDone(true)
-            } catch (e: Exception) {
-                _messages.emit(e.message ?: "Erro")
-                onDone(false)
+            var lastError: String? = null
+            val ordered = hosts.filter { it.isNotBlank() }.sortedBy { if (isPrivateLan(it)) 0 else 1 }
+            for (host in ordered) {
+                val test = RcClient(host, port, key)
+                try {
+                    val status = test.status()
+                    val s = _state.value.settings.copy(host = host, port = port, key = key.trim())
+                    prefs.save(s)
+                    client = test
+                    _state.update {
+                        it.copy(settings = s, status = status, online = true, error = null, showSettings = false)
+                    }
+                    rememberWakeInfo(status)
+                    _messages.emit("Conectado a ${status.hostname}.")
+                    onDone(true)
+                    return@launch
+                } catch (e: Exception) {
+                    lastError = e.message
+                }
             }
+            _messages.emit(
+                if (ordered.size > 1) "Nenhum endereço do PC respondeu. O celular está no mesmo Wi-Fi? ($lastError)"
+                else lastError ?: "Erro",
+            )
+            onDone(false)
         }
+    }
+
+    private fun isPrivateLan(ip: String): Boolean {
+        val p = ip.split('.').mapNotNull { it.toIntOrNull() }
+        if (p.size != 4) return false
+        return p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31)
     }
 }

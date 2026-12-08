@@ -2,7 +2,6 @@
 
 #include <windows.h>
 
-#include <cstdio>
 #include <mutex>
 
 #include "config.h"
@@ -21,12 +20,11 @@ void Log(const std::string& msg) {
   std::lock_guard<std::mutex> lock(g_mu);
   std::string line = "[" + IsoTime(UnixNow()) + "] " + msg + "\r\n";
   if (g_console) {
-    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    static HANDLE out =
+        CreateFileW(L"CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     std::wstring w = Wide(line);
     DWORD written = 0;
-    if (!WriteConsoleW(out, w.data(), (DWORD)w.size(), &written, nullptr)) {
-      fwrite(line.data(), 1, line.size(), stdout);
-    }
+    if (out != INVALID_HANDLE_VALUE) WriteConsoleW(out, w.data(), (DWORD)w.size(), &written, nullptr);
   }
   std::wstring path = DataDir() + L"\\service.log";
   // Rotação simples: acima de 1 MB vira service.old.log.

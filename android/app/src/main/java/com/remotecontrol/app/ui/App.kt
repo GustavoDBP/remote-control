@@ -45,6 +45,7 @@ fun App(vm: MainViewModel) {
             snackbar = snackbar,
             onBack = { vm.openSettings(false) },
             onSave = vm::saveSettings,
+            onPair = vm::pair,
         )
         return
     }

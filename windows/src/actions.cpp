@@ -40,7 +40,7 @@ const AppEntry* FindApp(const Config& cfg, const std::string& target) {
 
 json Unlock(const Config& cfg) {
   if (cfg.pin_protected.empty()) {
-    return Fail("PIN não configurado. No PC, rode como administrador: rcservice set-pin");
+    return Fail("PIN não configurado. No PC, abra o Remote Control e salve o PIN na aba \"PIN\".");
   }
   std::unique_lock<std::mutex> lock(g_unlockMu, std::try_to_lock);
   if (!lock.owns_lock()) return Fail("Já estou desbloqueando, aguarde.");
@@ -64,7 +64,7 @@ json Unlock(const Config& cfg) {
     case kPinUnlocked: return Ok("PC desbloqueado.");
     case kPinNotLocked: return Ok("A tela não estava bloqueada. Nada foi digitado.");
     case kPinStillLocked:
-      return Fail("Digitei o PIN, mas o PC continua bloqueado. Confira o PIN (rcservice set-pin) "
+      return Fail("Digitei o PIN, mas o PC continua bloqueado. Confira o PIN na aba \"PIN\" do Remote Control "
                   "ou aumente unlock.wake_delay_ms no config.json.");
     case kPinNoDesktop: return Fail("Não consegui acessar a tela de login.");
     case kPinInputFailed: return Fail("O Windows recusou as teclas enviadas.");

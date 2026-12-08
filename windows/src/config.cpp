@@ -173,7 +173,7 @@ bool ConfigStore::Init(std::string* error) {
   cfg_ = ParseConfig(j);
   mtime_ = FileMtime(ConfigPath());
   if (cfg_.key.empty()) {
-    if (error) *error = "config.json não tem \"key\". Rode: rcservice new-key";
+    if (error) *error = "config.json não tem \"key\". Abra o Remote Control e clique em \"Nova chave\".";
     return false;
   }
   return true;

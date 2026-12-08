@@ -154,7 +154,7 @@ private fun StatusCard(state: UiState, onWake: () -> Unit) {
         }
         if (!s.pinConfigured) {
             Text(
-                "PIN não configurado no PC: rode \"rcservice set-pin\".",
+                "PIN não configurado: no PC, abra o Remote Control e salve o PIN na aba \"PIN\".",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )

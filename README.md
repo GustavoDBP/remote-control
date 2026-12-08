@@ -6,13 +6,13 @@ Duas partes:
 
 | Parte | Pasta | O que é |
 |---|---|---|
-| Serviço do Windows | `windows/` | C++17, sem interface. Roda como serviço do Windows e inicia junto com o sistema. |
+| Programa do Windows | `windows/` | C++17. Uma janela para configurar e um serviço que inicia junto com o Windows. |
 | App Android | `android/` | Kotlin + Jetpack Compose. Fala com o serviço pela rede. |
 
 ## Como funciona
 
 ```
-Celular ──HTTP + assinatura HMAC──► rcservice.exe (serviço, conta SYSTEM)
+Celular ──HTTP + assinatura HMAC──► RemoteControl.exe (serviço, conta SYSTEM)
                                         ├─ "fazer login": abre um auxiliar na tela de bloqueio e digita o PIN
                                         ├─ "bloquear":    abre um auxiliar como você e chama LockWorkStation
                                         ├─ "abre o claude": abre o programa como você (sem admin)
@@ -29,37 +29,41 @@ Celular ──HTTP + assinatura HMAC──► rcservice.exe (serviço, conta SYS
 
 ## Instalar no PC
 
-1. Baixe o `rcservice.exe` (veja [Compilar](#compilar)).
-2. Abra o **Terminal como administrador** na pasta do arquivo e rode:
+1. Baixe o `RemoteControl.exe` (veja [Compilar](#compilar)).
+2. Abra com dois cliques. O Windows pede permissão de administrador.
+3. Na aba **Conexão**, clique em **Instalar**. O programa vai para `C:\Program Files\RemoteControl`, vira um serviço que inicia com o Windows, libera a porta no firewall e ganha um atalho no menu Iniciar.
+4. Na aba **PIN**, digite o PIN do Windows duas vezes e clique em **Salvar PIN**.
+5. No celular, abra o app, toque em **Ler QR code do PC** e aponte para o código da aba **Conexão**.
 
-   ```bash
-   .\rcservice.exe install
-   ```
+Se aparecer o aviso de rede **Pública**, clique em **Tornar a rede privada**. Senão o firewall bloqueia o celular.
 
-   Isso copia o programa para `C:\Program Files\RemoteControl`, cria o serviço (início automático), libera a porta 8765 no firewall (redes Privada e Domínio) e mostra o **endereço**, a **porta** e a **chave**.
-3. Salve o seu PIN do Windows:
+Para abrir a configuração de novo: menu Iniciar › **Remote Control**.
 
-   ```bash
-   & "C:\Program Files\RemoteControl\rcservice.exe" set-pin
-   ```
+### Abas da janela
 
-4. Se a rede do PC estiver como **Pública**, mude para **Privada** (Configurações › Rede › propriedades da rede). Senão o firewall bloqueia o celular.
+| Aba | Para que serve |
+|---|---|
+| Conexão | Instalar ou remover o serviço, QR code para o celular, endereço, porta e chave |
+| PIN | Salvar o PIN que o PC digita em "fazer login" |
+| Apps | Apps que o celular abre e fecha. Dá para escolher um `.exe` ou qualquer app do menu Iniciar |
+| Processos | Programas acompanhados (memória, CPU, aviso quando abrem e fecham) |
+| Log | O que o serviço registrou, para achar problemas |
 
-Outros comandos (como administrador):
+### Linha de comando (opcional)
+
+Tudo é feito pela janela. Se preferir o terminal (como administrador):
 
 | Comando | Faz |
 |---|---|
-| `rcservice show-key` | Mostra endereço, porta, chave e se o PIN está salvo |
-| `rcservice new-key` | Gera chave nova (o celular antigo para de funcionar) |
-| `rcservice uninstall` | Remove o serviço e a regra do firewall |
-| `rcservice run` | Roda no terminal para testes (Ctrl+C sai). Desbloquear não funciona nesse modo. |
-| `rcservice parse "abre o claude"` | Mostra como uma frase seria entendida, sem executar |
+| `RemoteControl install` | Instala o serviço |
+| `RemoteControl uninstall` | Remove o serviço |
+| `RemoteControl show-key` | Mostra endereço, porta e chave |
+| `RemoteControl run` | Roda numa janela de console para testes (desbloquear não funciona nesse modo) |
+| `RemoteControl parse "abre o claude"` | Mostra como uma frase seria entendida |
 
-Log: `C:\ProgramData\RemoteControl\service.log`.
+## Configuração avançada
 
-## Configurar apps e processos
-
-Edite `C:\ProgramData\RemoteControl\config.json` (como administrador). O serviço relê o arquivo sozinho.
+Tudo fica em `C:\ProgramData\RemoteControl\config.json`. A janela edita os apps e processos. O resto você pode mudar à mão (como administrador); o serviço relê o arquivo sozinho.
 
 ```json
 {
@@ -73,29 +77,15 @@ Edite `C:\ProgramData\RemoteControl\config.json` (como administrador). O serviç
       "aliases": ["claude", "cloud"],
       "path": "%LOCALAPPDATA%\\AnthropicClaude\\claude.exe",
       "process": "claude.exe"
-    },
-    {
-      "id": "spotify",
-      "name": "Spotify",
-      "aliases": ["spotify", "musica"],
-      "path": "shell:AppsFolder\\<AppID que o Get-StartApps mostrar>",
-      "shell": true,
-      "process": "Spotify.exe"
     }
   ],
   "tracked_processes": [
-    { "name": "Claude", "exe": "claude.exe" },
-    { "name": "Chrome", "exe": "chrome.exe" }
+    { "name": "Claude", "exe": "claude.exe" }
   ]
 }
 ```
 
-- `path` aceita variáveis do seu usuário (`%LOCALAPPDATA%`, `%USERPROFILE%`...).
-- `aliases` são as palavras que você fala ou digita ("abre o **cloud**").
-- `process` é o nome do `.exe`. Serve para mostrar se está aberto e para "fecha o claude".
-- **App da Microsoft Store ou qualquer app do menu Iniciar:** no PowerShell rode `Get-StartApps claude`, copie o `AppID` e use `"path": "shell:AppsFolder\\<AppID>"` com `"shell": true`.
-- Se o Claude não abrir pelo caminho padrão, use o `AppID` do `Get-StartApps claude` do mesmo jeito.
-- `tracked_processes` aparecem no app com memória, CPU e há quanto tempo estão abertos. Quando um deles abre ou fecha, vira um evento.
+Se o Claude não abrir pelo caminho padrão, edite o app na aba **Apps** e use **Escolher do menu Iniciar…**.
 
 ### Ajustes do desbloqueio
 
@@ -106,7 +96,7 @@ Edite `C:\ProgramData\RemoteControl\config.json` (como administrador). O serviç
 | `press_enter` | `auto` | `auto` aperta Enter só se o PIN não entrar sozinho. `never` nunca aperta. |
 | `wake_key` | `space` | Tecla que tira a imagem da tela de bloqueio: `space`, `ctrl`, `enter`, `esc` ou `none`. |
 
-O desbloqueio usa o **PIN do Windows Hello**. Se a tela pedir senha em vez de PIN, salve a senha com `set-pin` e use `"press_enter": "auto"`.
+O desbloqueio usa o **PIN do Windows Hello**. Se a tela pedir senha em vez de PIN, salve a senha na aba **PIN** (com `"press_enter": "auto"`, o padrão).
 
 ## Comandos de texto e voz
 
@@ -129,11 +119,11 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 - **Eventos:** logins, bloqueios, comandos recebidos, apps que abriram ou fecharam.
 - **Ligar o PC:** quando o PC está offline aparece o botão de Wake-on-LAN. O app aprende o MAC na primeira conexão. Precisa estar ativado na BIOS e na placa de rede.
 
-Na primeira vez, preencha endereço, porta e chave mostrados por `rcservice show-key`.
+Na primeira vez, toque em **Ler QR code do PC**. O código traz todos os endereços do PC (inclusive o do Tailscale) e o app usa o primeiro que responder. Também dá para digitar endereço, porta e chave.
 
 ## Compilar
 
-**Mais fácil:** a cada push, o GitHub Actions compila os dois. Baixe em *Actions › Build › Artifacts*: `rcservice-windows` (o `.exe`) e `remote-control-android` (o `.apk`).
+**Mais fácil:** a cada push, o GitHub Actions compila os dois. Baixe em *Actions › Build › Artifacts*: `RemoteControl-windows` (o `.exe`) e `remote-control-android` (o `.apk`).
 
 **Serviço (Windows, Visual Studio 2022 com C++):**
 
@@ -145,7 +135,7 @@ cmake -S windows -B build -A x64
 cmake --build build --config Release
 ```
 
-O `.exe` sai em `build\Release\rcservice.exe`. Também compila com MinGW. As dependências (`cpp-httplib` e `nlohmann/json`, licença MIT) já estão em `windows/third_party`.
+O `.exe` sai em `build\Release\RemoteControl.exe`. Também compila com MinGW. As dependências (`cpp-httplib`, `nlohmann/json` e `qrcodegen`, licença MIT) já estão em `windows/third_party`.
 
 **App (Android Studio):** abra a pasta `android/` e rode. Ou pela linha de comando:
 

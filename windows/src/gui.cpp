@@ -19,6 +19,7 @@
 #include "service.h"
 #include "session.h"
 #include "setup.h"
+#include "updater.h"
 #include "util.h"
 #include "version.h"
 
@@ -31,11 +32,13 @@ const wchar_t kPanelClass[] = L"RcPanel";
 const wchar_t kQrClass[] = L"RcQr";
 const wchar_t kDialogClass[] = L"RcDialog";
 const UINT WM_APP_TASKDONE = WM_APP + 1;
+const UINT WM_APP_UPDATECHECK = WM_APP + 2;  // lParam = UpdateInfo*, wParam = 1 se foi pedido pelo botão
+const UINT WM_APP_UPDATED = WM_APP + 3;      // lParam = std::string* (erro), wParam = sucesso
 const UINT_PTR kTimerId = 1;
 
 enum Id {
   IDC_TAB = 100,
-  IDC_INSTALL = 110, IDC_UNINSTALL, IDC_NETFIX, IDC_COPYKEY, IDC_NEWKEY,
+  IDC_INSTALL = 110, IDC_UNINSTALL, IDC_NETFIX, IDC_COPYKEY, IDC_NEWKEY, IDC_UPDATE, IDC_AUTOUPDATE,
   IDC_PIN1 = 130, IDC_PIN2, IDC_SAVEPIN,
   IDC_APPS = 140, IDC_APP_ADD, IDC_APP_EDIT, IDC_APP_DEL,
   IDC_PROCS = 150, IDC_PROC_ADD, IDC_PROC_DEL,
@@ -52,12 +55,15 @@ HFONT g_font = nullptr, g_bold = nullptr, g_mono = nullptr;
 int g_dpi = 96;
 std::string g_qrText;
 bool g_busy = false;
+HANDLE g_mutex = nullptr;
+UpdateInfo g_update;
+bool g_updating = false;
 
 enum class SvcLook { kBad, kGood, kWarn };
 SvcLook g_svcLook = SvcLook::kBad;
 
 struct Controls {
-  HWND svcStatus, install, uninstall, netWarn, netFix, qr, addr, port, key;
+  HWND svcStatus, install, uninstall, netWarn, netFix, qr, addr, port, key, version, update, autoUpdate;
   HWND pinStatus, pin1, pin2;
   HWND apps, procs, log;
 } c{};
@@ -688,7 +694,10 @@ void BuildConnectPage(HWND p) {
   Button(p, L"Nova chave", 483, 344, 112, 28, IDC_NEWKEY);
   Label(p, L"Fora de casa: instale o Tailscale no PC e no celular. O endereço do Tailscale entra no QR code.", 290,
         384, 305, 40);
-  Label(p, W(std::string("Remote Control ") + RC_VERSION), 10, 440, 300, 20);
+  c.version = Label(p, W(std::string("Versão ") + RC_VERSION), 10, 440, 230, 20);
+  c.update = Button(p, L"Buscar atualizações", 245, 434, 180, 30, IDC_UPDATE);
+  c.autoUpdate = Ctl(p, L"BUTTON", L"Atualizar sozinho", WS_TABSTOP | BS_AUTOCHECKBOX, 440, 439, 160, 22,
+                     IDC_AUTOUPDATE);
 }
 
 void BuildPinPage(HWND p) {
@@ -739,6 +748,56 @@ void BuildLogPage(HWND p) {
   Button(p, L"Abrir pasta", 125, 430, 110, 30, IDC_LOG_FOLDER);
 }
 
+void CheckUpdateAsync(bool manual) {
+  if (g_updating) return;
+  g_updating = true;
+  EnableWindow(c.update, FALSE);
+  SetWindowTextW(c.update, L"Buscando…");
+  std::thread([manual] {
+    auto* info = new UpdateInfo(CheckForUpdate());
+    PostMessageW(g_main, WM_APP_UPDATECHECK, manual ? 1 : 0, (LPARAM)info);
+  }).detach();
+}
+
+void ShowUpdateState() {
+  EnableWindow(c.update, TRUE);
+  if (g_update.available) {
+    SetText(c.version, std::string("Versão ") + RC_VERSION + " → nova: " + g_update.latest);
+    SetText(c.update, "Atualizar para " + g_update.latest);
+  } else {
+    SetText(c.version, std::string("Versão ") + RC_VERSION);
+    SetWindowTextW(c.update, L"Buscar atualizações");
+  }
+}
+
+void InstallUpdateAsync() {
+  std::string question = "Atualizar para a versão " + g_update.latest + "?";
+  if (IsServiceInstalled()) question += "\n\nO serviço para por alguns segundos.";
+  if (Ask(g_main, question, MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+  g_updating = true;
+  EnableWindow(c.update, FALSE);
+  SetWindowTextW(c.update, L"Baixando…");
+  UpdateInfo info = g_update;
+  std::thread([info] {
+    std::wstring downloaded;
+    std::string err;
+    bool ok = DownloadUpdate(info, &downloaded, &err);
+    if (ok) {
+      std::wstring target = IsServiceInstalled() ? InstalledExe() : SelfPath();
+      ok = ReplaceExecutable(downloaded, target, &err);
+      if (ok) err = Utf8(target);  // em caso de sucesso, leva o caminho do .exe novo
+    }
+    PostMessageW(g_main, WM_APP_UPDATED, ok ? 1 : 0, (LPARAM) new std::string(err));
+  }).detach();
+}
+
+void SetAutoUpdate(bool on) {
+  json j;
+  if (!LoadCfg(&j)) return;
+  j["auto_update"] = on;
+  SaveCfg(j);
+}
+
 void OnCommand(int id) {
   switch (id) {
     case IDC_INSTALL: StartServiceTask(true); break;
@@ -755,6 +814,13 @@ void OnCommand(int id) {
       break;
     }
     case IDC_COPYKEY: CopyToClipboard(GetText(c.key)); break;
+    case IDC_UPDATE:
+      if (g_update.available) InstallUpdateAsync();
+      else CheckUpdateAsync(true);
+      break;
+    case IDC_AUTOUPDATE:
+      SetAutoUpdate(SendMessageW(c.autoUpdate, BM_GETCHECK, 0, 0) == BST_CHECKED);
+      break;
     case IDC_NEWKEY: {
       if (Ask(g_main, "Gerar uma chave nova? O celular vai precisar ler o QR code de novo.",
               MB_YESNO | MB_ICONQUESTION) != IDYES) {
@@ -885,6 +951,10 @@ void CreateUi(HWND h) {
   FillApps();
   FillProcs();
   SetTimer(h, kTimerId, 3000, nullptr);
+
+  json j;
+  if (LoadCfg(&j)) SendMessageW(c.autoUpdate, BM_SETCHECK, j.value("auto_update", false) ? BST_CHECKED : BST_UNCHECKED, 0);
+  CheckUpdateAsync(false);  // olha em silêncio se há versão nova
 }
 
 LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -923,6 +993,44 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
       g_busy = false;
       RefreshStatus();
       Ask(h, *text, wp ? MB_ICONINFORMATION : MB_ICONERROR);
+      return 0;
+    }
+    case WM_APP_UPDATECHECK: {
+      std::unique_ptr<UpdateInfo> info(reinterpret_cast<UpdateInfo*>(lp));
+      g_updating = false;
+      g_update = *info;
+      ShowUpdateState();
+      if (wp) {
+        if (!info->ok) Ask(h, "Não consegui buscar atualizações: " + info->error, MB_ICONWARNING);
+        else if (!info->available) Ask(h, std::string("Você já tem a versão mais nova (") + RC_VERSION + ").", MB_ICONINFORMATION);
+        else InstallUpdateAsync();
+      }
+      return 0;
+    }
+    case WM_APP_UPDATED: {
+      std::unique_ptr<std::string> text(reinterpret_cast<std::string*>(lp));
+      g_updating = false;
+      if (!wp) {
+        ShowUpdateState();
+        Ask(h, "Não consegui atualizar: " + *text, MB_ICONERROR);
+        return 0;
+      }
+      Ask(h, "Atualizado para a versão " + g_update.latest + ". A janela vai abrir de novo.", MB_ICONINFORMATION);
+      // Abre a versão nova e fecha esta.
+      if (g_mutex) {
+        CloseHandle(g_mutex);
+        g_mutex = nullptr;
+      }
+      std::wstring exe = W(*text);
+      STARTUPINFOW si{};
+      si.cb = sizeof(si);
+      PROCESS_INFORMATION pi{};
+      std::wstring cmd = L"\"" + exe + L"\"";
+      if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+      }
+      DestroyWindow(h);
       return 0;
     }
     case WM_DESTROY:
@@ -987,7 +1095,7 @@ int RunGui() {
   }
 
   // Uma janela só: se já estiver aberta, traz para a frente.
-  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\RemoteControlGui");
+  g_mutex = CreateMutexW(nullptr, TRUE, L"Local\\RemoteControlGui");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND other = FindWindowW(kMainClass, nullptr);
     if (other) {
@@ -1017,7 +1125,7 @@ int RunGui() {
     }
   }
   CoUninitialize();
-  if (mutex) CloseHandle(mutex);
+  if (g_mutex) CloseHandle(g_mutex);
   return 0;
 }
 

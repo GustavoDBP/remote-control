@@ -49,6 +49,9 @@ data class Status(
     val tracked: List<TrackedProcess>,
     val apps: List<AppInfo>,
     val pinConfigured: Boolean,
+    /** Versão nova do programa do PC, se o PC achou uma. */
+    val pcUpdateAvailable: Boolean,
+    val pcLatestVersion: String,
 )
 
 data class ProcessInfo(
@@ -128,6 +131,8 @@ fun parseStatus(j: JSONObject): Status {
             )
         },
         pinConfigured = j.optBoolean("pin_configured"),
+        pcUpdateAvailable = j.optJSONObject("update")?.optBoolean("available") ?: false,
+        pcLatestVersion = j.optJSONObject("update")?.optString("latest").orEmpty(),
     )
 }
 

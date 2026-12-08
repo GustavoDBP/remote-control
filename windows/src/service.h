@@ -11,6 +11,7 @@ int RunInConsole();
 bool InstallService(const std::wstring& exePath, std::string* error);
 bool UninstallService(std::string* error);
 bool StopServiceIfRunning(std::string* error);
+bool StartServiceNow(std::string* error);
 std::string ServiceStateText();
 
 }  // namespace rc

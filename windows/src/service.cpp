@@ -11,6 +11,7 @@
 #include "server.h"
 #include "session.h"
 #include "sysinfo.h"
+#include "updater.h"
 #include "util.h"
 #include "version.h"
 
@@ -77,10 +78,13 @@ int RunServer(HANDLE stopEvent, bool service) {
     return 2;
   }
   StartMonitor(&store);
+  CleanupUpdateFiles();
+  StartUpdateChecker(&store);
   AddEvent("service", std::string("Remote Control ") + RC_VERSION + " iniciado");
   if (service) SetState(SERVICE_RUNNING);
   WaitForSingleObject(stopEvent, INFINITE);
   AddEvent("service", "Remote Control parando");
+  StopUpdateChecker();
   StopMonitor();
   server.Stop();
   return 0;
@@ -144,6 +148,21 @@ bool StopServiceIfRunning(std::string* error) {
     for (int i = 0; i < 60 && QueryServiceStatus(svc.h, &st) && st.dwCurrentState != SERVICE_STOPPED; ++i) {
       Sleep(250);
     }
+  }
+  return true;
+}
+
+bool StartServiceNow(std::string* error) {
+  ScHandle scm, svc;
+  scm.h = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!scm.h) {
+    if (error) *error = LastErrorMessage("OpenSCManager");
+    return false;
+  }
+  svc.h = OpenServiceW(scm.h, RC_SERVICE_NAME, SERVICE_START);
+  if (!svc.h || (!StartServiceW(svc.h, 0, nullptr) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING)) {
+    if (error) *error = LastErrorMessage("iniciar o serviço");
+    return false;
   }
   return true;
 }

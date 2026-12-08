@@ -69,6 +69,29 @@ fun HomeScreen(state: UiState, vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { StatusCard(state, onWake = vm::wakeOnLan) }
+        val pcUpdate = state.status?.takeIf { it.pcUpdateAvailable && state.online == true }
+        if (state.appUpdate != null || pcUpdate != null) {
+            item {
+                SectionCard(title = "Atualizações") {
+                    state.appUpdate?.let { up ->
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("App: versão ${up.version}", Modifier.weight(1f))
+                            Button(onClick = vm::installAppUpdate, enabled = !state.updatingApp) {
+                                Text(if (state.updatingApp) "Baixando…" else "Atualizar app")
+                            }
+                        }
+                    }
+                    pcUpdate?.let { s ->
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("PC: versão ${s.pcLatestVersion}", Modifier.weight(1f))
+                            Button(onClick = vm::updatePc, enabled = !busy) { Text("Atualizar PC") }
+                        }
+                    }
+                }
+            }
+        }
         item { CommandCard(enabled = !busy && state.online == true, onSend = vm::sendCommand) }
         item {
             ActionsCard(

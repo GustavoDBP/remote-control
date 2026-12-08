@@ -1,11 +1,12 @@
 #include <windows.h>
+#include "version_gen.h"
 
 1 ICON "app.ico"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,1,0,0
- PRODUCTVERSION 1,1,0,0
+ FILEVERSION RC_VERSION_COMMA
+ PRODUCTVERSION RC_VERSION_COMMA
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -15,8 +16,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Remote Control - controle do PC pelo celular"
       VALUE "ProductName", "Remote Control"
-      VALUE "FileVersion", "1.1.0"
-      VALUE "ProductVersion", "1.1.0"
+      VALUE "FileVersion", RC_VERSION
+      VALUE "ProductVersion", RC_VERSION
       VALUE "OriginalFilename", "RemoteControl.exe"
     END
   END

@@ -111,6 +111,7 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 | "desligar", "reiniciar", "suspender", "hibernar" | Energia (adicione "forçado" para fechar programas à força) |
 | "cancelar o desligamento" | Cancela dentro do tempo de espera |
 | "status", "quem está logado" | Resumo do PC |
+| "atualizar o pc" | Baixa e instala a versão nova do programa |
 
 ## App Android
 
@@ -121,9 +122,25 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 
 Na primeira vez, toque em **Ler QR code do PC**. O código traz todos os endereços do PC (inclusive o do Tailscale) e o app usa o primeiro que responder. Também dá para digitar endereço, porta e chave.
 
+## Atualizações
+
+Cada push na branch principal gera uma versão nova em *Releases* no GitHub. Ela traz o `.exe`, o `.apk` e um arquivo `.sha256` de cada um, que serve para conferir se o download chegou inteiro.
+
+**No PC:**
+- A aba **Conexão** mostra a versão. O botão **Buscar atualizações** procura uma nova. Se houver, ele vira **Atualizar para X** e instala com um clique.
+- Marque **Atualizar sozinho** para o serviço instalar a versão nova sem perguntar. Ele procura 1 minuto depois de ligar e depois a cada 6 horas.
+- Desmarcado, o serviço só avisa: o aviso aparece em Eventos e no app.
+
+**No celular:**
+- Em **Configurações › Versões**, toque em **Buscar atualizações**. O app confere a si mesmo e o PC.
+- Quando há versão nova, aparece o cartão **Atualizações** na tela inicial, com **Atualizar app** e **Atualizar PC**.
+- Na primeira vez o Android pede para permitir instalar apps deste app. É só aceitar.
+
+**Configurar uma vez (dono do repositório):** o APK precisa sair sempre com a mesma assinatura, senão o Android recusa a atualização. A chave fica no segredo `ANDROID_KEYSTORE_B64` (*Settings › Secrets and variables › Actions*). Sem ele o build funciona, mas o APK não entra na versão publicada. Guarde uma cópia da chave: se ela se perder, o app precisa ser desinstalado e instalado de novo.
+
 ## Compilar
 
-**Mais fácil:** a cada push, o GitHub Actions compila os dois. Baixe em *Actions › Build › Artifacts*: `RemoteControl-windows` (o `.exe`) e `remote-control-android` (o `.apk`).
+**Mais fácil:** baixe a última versão em *Releases*. Cada push também deixa os arquivos em *Actions › Build › Artifacts*. A versão vem do arquivo `VERSION` mais o número do build (ex.: `1.2.7`).
 
 **Serviço (Windows, Visual Studio 2022 com C++):**
 
@@ -140,7 +157,7 @@ O `.exe` sai em `build\Release\RemoteControl.exe`. Também compila com MinGW. As
 **App (Android Studio):** abra a pasta `android/` e rode. Ou pela linha de comando:
 
 ```bash
-cd android && ./gradlew assembleDebug
+cd android && ./gradlew assembleRelease
 ```
 
 ## Testar sem o celular

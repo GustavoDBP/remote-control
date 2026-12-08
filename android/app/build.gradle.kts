@@ -4,6 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Versão: o CI passa -PrcVersionName=1.2.N -PrcVersionCode=N.
+val rcVersionName = (project.findProperty("rcVersionName") as String?) ?: "1.2.0"
+val rcVersionCode = ((project.findProperty("rcVersionCode") as String?) ?: "100").toInt()
+// Chave de assinatura fixa (do segredo do GitHub). Sem ela, assina com a chave de debug.
+val rcKeystore = System.getenv("RC_KEYSTORE_FILE")
+
 android {
     namespace = "com.remotecontrol.app"
     compileSdk = 35
@@ -12,16 +18,27 @@ android {
         applicationId = "com.remotecontrol.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = rcVersionCode
+        versionName = rcVersionName
     }
 
+    signingConfigs {
+        if (rcKeystore != null) {
+            create("release") {
+                storeFile = file(rcKeystore)
+                storeType = "pkcs12"
+                storePassword = System.getenv("RC_KEYSTORE_PASSWORD")
+                keyAlias = "remotecontrol"
+                keyPassword = System.getenv("RC_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Assina com a chave de debug para facilitar a instalação pessoal.
-            signingConfig = signingConfigs.getByName("debug")
+            // Atualizações só instalam por cima se a assinatura for sempre a mesma.
+            signingConfig = signingConfigs.getByName(if (rcKeystore != null) "release" else "debug")
         }
     }
     compileOptions {
@@ -33,6 +50,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

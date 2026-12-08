@@ -2,6 +2,14 @@ cmake_minimum_required(VERSION 3.16)
 project(RemoteControl LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
+
+# Versão do programa. O CI passa -DRC_VERSION=1.2.<número do build>.
+set(RC_VERSION "1.2.0" CACHE STRING "Versão do Remote Control")
+string(REPLACE "." ";" _rc_parts "${RC_VERSION}")
+list(GET _rc_parts 0 RC_VERSION_MAJOR)
+list(GET _rc_parts 1 RC_VERSION_MINOR)
+list(GET _rc_parts 2 RC_VERSION_PATCH)
+configure_file(src/version_gen.h.in "${CMAKE_CURRENT_BINARY_DIR}/version_gen.h" @ONLY)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(NOT WIN32)
@@ -23,10 +31,13 @@ add_executable(RemoteControl WIN32
   src/session.cpp
   src/setup.cpp
   src/sysinfo.cpp
+  src/updater.cpp
   src/util.cpp
   src/resources.rc
   third_party/qrcodegen.cpp
 )
+
+target_include_directories(RemoteControl PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src)
 
 target_compile_definitions(RemoteControl PRIVATE
   UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
@@ -35,7 +46,7 @@ target_compile_definitions(RemoteControl PRIVATE
 
 target_link_libraries(RemoteControl PRIVATE
   ws2_32 wtsapi32 userenv advapi32 bcrypt crypt32 iphlpapi powrprof psapi
-  shell32 ole32 oleaut32 comctl32 comdlg32 uuid
+  shell32 ole32 oleaut32 comctl32 comdlg32 uuid winhttp
 )
 
 if(MSVC)

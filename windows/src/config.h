@@ -38,6 +38,7 @@ struct Config {
   std::string key;            // chave de pareamento (texto)
   std::string pin_protected;  // PIN cifrado com DPAPI (base64)
   int shutdown_delay_seconds = 5;
+  bool auto_update = false;  // instala versões novas sozinho
   UnlockOptions unlock;
   std::vector<AppEntry> apps;
   std::vector<TrackedProcess> tracked;

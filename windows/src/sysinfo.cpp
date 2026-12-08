@@ -16,6 +16,7 @@
 
 #include "events.h"
 #include "session.h"
+#include "updater.h"
 #include "util.h"
 #include "version.h"
 
@@ -296,6 +297,11 @@ json StatusJson(const Config& cfg) {
   }
   j["apps"] = apps;
   j["pin_configured"] = !cfg.pin_protected.empty();
+  UpdateInfo up = LastUpdateCheck();
+  j["update"] = {{"available", up.available},
+                 {"latest", up.latest},
+                 {"checked_at", up.checkedAt},
+                 {"auto", cfg.auto_update}};
   return j;
 }
 

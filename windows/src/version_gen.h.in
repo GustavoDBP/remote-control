@@ -1,0 +1,4 @@
+// Gerado pelo CMake a partir de RC_VERSION (o CI passa a versão de cada release).
+#pragma once
+#define RC_VERSION "@RC_VERSION@"
+#define RC_VERSION_COMMA @RC_VERSION_MAJOR@,@RC_VERSION_MINOR@,@RC_VERSION_PATCH@,0

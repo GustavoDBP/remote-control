@@ -5,10 +5,15 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   windows:
-    name: Serviço Windows (C++)
+    name: Programa Windows (C++)
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       # O repositório usa SHA-256; o actions/checkout ainda não suporta esse formato.
       - name: Checkout
@@ -20,8 +25,16 @@ jobs:
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}"
           git fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
+      - name: Versão
+        id: version
+        shell: bash
+        run: |
+          V="$(tr -d '[:space:]' < VERSION).${{ github.run_number }}"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "RC_VERSION=$V" >> "$GITHUB_ENV"
       - name: Configurar
-        run: cmake -S windows -B build -A x64
+        shell: bash
+        run: cmake -S windows -B build -A x64 -DRC_VERSION="$RC_VERSION"
       - name: Compilar
         run: cmake --build build --config Release
       - uses: actions/upload-artifact@v4
@@ -33,7 +46,6 @@ jobs:
     name: App Android
     runs-on: ubuntu-latest
     steps:
-      # O repositório usa SHA-256; o actions/checkout ainda não suporta esse formato.
       - name: Checkout
         shell: bash
         env:
@@ -48,10 +60,67 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Versão
+        run: echo "RC_VERSION=$(tr -d '[:space:]' < VERSION).${{ github.run_number }}" >> "$GITHUB_ENV"
+      # A chave fica no segredo ANDROID_KEYSTORE_B64. Sem ela o APK não vira atualização,
+      # porque cada build sairia com uma assinatura diferente.
+      - name: Chave de assinatura
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "RC_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+            echo "RC_KEYSTORE_PASSWORD=remotecontrol" >> "$GITHUB_ENV"
+            echo "assinado" > android/signed.txt
+          else
+            echo "::warning::Segredo ANDROID_KEYSTORE_B64 não configurado: o APK não será publicado como atualização."
+          fi
       - name: Compilar APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleRelease --no-daemon -PrcVersionName="$RC_VERSION" -PrcVersionCode=$((100 + ${{ github.run_number }}))
+      - name: Renomear
+        run: cp android/app/build/outputs/apk/release/app-release.apk android/RemoteControl.apk
       - uses: actions/upload-artifact@v4
         with:
           name: remote-control-android
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: |
+            android/RemoteControl.apk
+            android/signed.txt
+          if-no-files-found: warn
+
+  release:
+    name: Publicar versão
+    needs: [windows, android]
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Criar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.windows.outputs.version }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          mkdir out
+          cp dist/RemoteControl-windows/RemoteControl.exe out/
+          files="out/RemoteControl.exe"
+          if [ -f dist/remote-control-android/signed.txt ]; then
+            cp dist/remote-control-android/RemoteControl.apk out/
+            files="$files out/RemoteControl.apk"
+            apk_note=""
+          else
+            apk_note=$'\n\n(APK não publicado: falta o segredo ANDROID_KEYSTORE_B64.)'
+          fi
+          for f in $files; do
+            sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"
+            files="$files $f.sha256"
+          done
+          notes="${COMMIT_MESSAGE:-Build manual}${apk_note}"
+          gh release create "v$VERSION" $files \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Remote Control $VERSION" \
+            --notes "$notes"

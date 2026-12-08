@@ -3,6 +3,7 @@ package com.remotecontrol.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.remotecontrol.app.data.AppUpdate
 import com.remotecontrol.app.data.EventItem
 import com.remotecontrol.app.data.Prefs
 import com.remotecontrol.app.data.ProcessInfo
@@ -10,6 +11,7 @@ import com.remotecontrol.app.data.RcClient
 import com.remotecontrol.app.data.RcException
 import com.remotecontrol.app.data.Settings
 import com.remotecontrol.app.data.Status
+import com.remotecontrol.app.data.Updater
 import com.remotecontrol.app.data.WakeOnLan
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,6 +37,10 @@ data class UiState(
     val events: List<EventItem> = emptyList(),
     /** Ação em andamento (texto mostrado na tela). */
     val busy: String? = null,
+    /** Versão nova do app no GitHub, se houver. */
+    val appUpdate: AppUpdate? = null,
+    val updatingApp: Boolean = false,
+    val checkingUpdates: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -52,7 +58,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = prefs.load()
         _state.update { it.copy(settings = s, showSettings = !s.configured) }
         buildClient(s)
+        viewModelScope.launch {
+            // Olha em silêncio se há versão nova do app.
+            runCatching { Updater.check() }.onSuccess { up -> _state.update { it.copy(appUpdate = up) } }
+        }
     }
+
+    /** Botão "Buscar atualizações": confere o app e pede ao PC para conferir o dele. */
+    fun checkUpdates() {
+        if (_state.value.checkingUpdates) return
+        viewModelScope.launch {
+            _state.update { it.copy(checkingUpdates = true) }
+            try {
+                val up = Updater.check()
+                _state.update { it.copy(appUpdate = up) }
+                _messages.emit(
+                    if (up != null) "App: versão ${up.version} disponível."
+                    else "O app já está na versão mais nova (${Updater.currentVersion}).",
+                )
+            } catch (e: Exception) {
+                _messages.emit("App: ${e.message}")
+            }
+            client?.let { c ->
+                try {
+                    _messages.emit("PC: " + c.action("check_update").message)
+                } catch (e: Exception) {
+                    _messages.emit("PC: ${e.message}")
+                }
+            }
+            _state.update { it.copy(checkingUpdates = false) }
+            refreshOnce()
+        }
+    }
+
+    fun installAppUpdate() {
+        val up = _state.value.appUpdate ?: return
+        val ctx = getApplication<Application>()
+        if (!Updater.canInstall(ctx)) {
+            viewModelScope.launch { _messages.emit("Permita \"instalar apps\" para o Remote Control e toque em atualizar de novo.") }
+            Updater.openInstallPermission(ctx)
+            return
+        }
+        if (_state.value.updatingApp) return
+        viewModelScope.launch {
+            _state.update { it.copy(updatingApp = true) }
+            try {
+                Updater.downloadAndInstall(ctx, up)
+            } catch (e: Exception) {
+                _messages.emit(e.message ?: "Erro ao atualizar")
+            } finally {
+                _state.update { it.copy(updatingApp = false) }
+            }
+        }
+    }
+
+    fun updatePc() = runAction("update_pc", "Atualizando o PC")
 
     private fun buildClient(s: Settings) {
         client = if (s.configured) RcClient(s.host, s.port, s.key) else null

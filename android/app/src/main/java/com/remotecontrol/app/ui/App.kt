@@ -46,6 +46,10 @@ fun App(vm: MainViewModel) {
             onBack = { vm.openSettings(false) },
             onSave = vm::saveSettings,
             onPair = vm::pair,
+            appVersion = com.remotecontrol.app.data.Updater.currentVersion,
+            pcVersion = state.status?.version,
+            checkingUpdates = state.checkingUpdates,
+            onCheckUpdates = vm::checkUpdates,
         )
         return
     }

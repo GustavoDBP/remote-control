@@ -54,6 +54,10 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onSave: (host: String, port: Int, key: String, onDone: (Boolean) -> Unit) -> Unit,
     onPair: (hosts: List<String>, port: Int, key: String, onDone: (Boolean) -> Unit) -> Unit,
+    appVersion: String,
+    pcVersion: String?,
+    checkingUpdates: Boolean,
+    onCheckUpdates: () -> Unit,
 ) {
     var host by rememberSaveable { mutableStateOf(settings.host) }
     var port by rememberSaveable { mutableStateOf(settings.port.toString()) }
@@ -161,6 +165,19 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Text("Versões", style = MaterialTheme.typography.titleSmall)
+            Text("App: $appVersion", style = MaterialTheme.typography.bodyMedium)
+            if (pcVersion != null) Text("PC: $pcVersion", style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(
+                onClick = onCheckUpdates,
+                enabled = !checkingUpdates,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (checkingUpdates) "Buscando…" else "Buscar atualizações")
+            }
         }
     }
 }

@@ -51,6 +51,7 @@ json DefaultConfigJson() {
   j["key"] = GeneratePairingKey();
   j["pin_protected"] = "";
   j["shutdown_delay_seconds"] = 5;
+  j["auto_update"] = false;
   j["unlock"] = {{"wake_delay_ms", 1500}, {"key_delay_ms", 50}, {"press_enter", "auto"}, {"wake_key", "space"}};
   j["apps"] = json::array({
       {{"id", "claude"},
@@ -119,6 +120,7 @@ Config ParseConfig(const json& j) {
   c.key = j.value("key", std::string());
   c.pin_protected = j.value("pin_protected", std::string());
   c.shutdown_delay_seconds = j.value("shutdown_delay_seconds", c.shutdown_delay_seconds);
+  c.auto_update = j.value("auto_update", c.auto_update);
   if (j.contains("unlock") && j["unlock"].is_object()) {
     const auto& u = j["unlock"];
     c.unlock.wake_delay_ms = u.value("wake_delay_ms", c.unlock.wake_delay_ms);

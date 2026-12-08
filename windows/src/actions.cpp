@@ -15,6 +15,7 @@
 #include "helpers.h"
 #include "session.h"
 #include "sysinfo.h"
+#include "updater.h"
 #include "util.h"
 
 namespace rc {
@@ -219,6 +220,14 @@ json ExecuteAction(const Config& cfg, const ActionRequest& req, const std::strin
     DWORD pid = (DWORD)std::strtoul(req.target.c_str(), nullptr, 10);
     result = pid ? KillProcesses("", pid, "PID " + req.target) : KillProcesses(req.target, 0, req.target);
   } else if (a == "status") result = Summary(cfg);
+  else if (a == "update_pc") result = StartServiceUpdate();
+  else if (a == "check_update") {
+    UpdateInfo up = CheckForUpdate();
+    result = {{"ok", up.ok},
+              {"message", !up.ok ? "Não consegui buscar atualizações: " + up.error
+                          : up.available ? "Versão nova para o PC: " + up.latest + " (instalada: " + up.current + ")."
+                                         : "O PC já está na versão mais nova (" + up.current + ")."}};
+  }
   else result = Fail("Ação desconhecida: " + a);
 
   result["action"] = a;
@@ -344,6 +353,10 @@ ParsedCommand ParseCommand(const Config& cfg, const std::string& text) {
         r.action.clear();
         pc.error = "Fechar o quê?";
       }
+      return pc;
+    }
+    if (StartsWithAny(w, {"atualiz", "update"})) {
+      r.action = "update_pc";
       return pc;
     }
     if (StartsWithAny(w, {"status", "quem", "estado", "situac", "info"})) {

@@ -422,8 +422,7 @@ void MainLoop(ConfigStore* store) {
   std::string lastError;
   while (!R().stopping) {
     Config cfg = store->Get();
-    if (!cfg.relay.enabled || cfg.relay.url.empty() || cfg.key.empty() ||
-        cfg.relay.url.find("PLACEHOLDER") != std::string::npos) {
+    if (!cfg.relay.enabled || cfg.relay.url.empty() || cfg.key.empty()) {
       WriteState("off", "");
       if (!Pause(5000)) break;
       continue;

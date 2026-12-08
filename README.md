@@ -19,6 +19,13 @@ Celular ──HTTP + assinatura HMAC──► RemoteControl.exe (serviço, conta
                                         └─ desligar, reiniciar, suspender, status, processos, eventos
 ```
 
+**De qualquer rede.** O PC fica conectado numa ponte na nuvem (pasta `relay/`, publicada no Railway). O app chega no PC por ela, de qualquer rede, sem IP fixo e sem abrir porta no roteador. Ao abrir, o app testa a rede local e a nuvem ao mesmo tempo: se o PC responde no mesmo Wi-Fi, os pedidos vão direto; senão, vão pela nuvem, sem esperar a tentativa local desistir. Quando o celular troca de rede, ele testa de novo.
+
+```
+Celular ──(mesmo Wi-Fi)───────────────────────► PC
+   └──── wss ──► ponte (Railway) ◄── wss ────────┘   (o PC liga para a ponte; nada entra pelo roteador)
+```
+
 **Por que serviço?** Só um serviço roda antes do login e consegue mexer na tela de bloqueio.
 
 **Como o login funciona.** O serviço abre um auxiliar na tela de bloqueio. O auxiliar lê a tela com UI Automation (a mesma interface que leitores de tela usam) e:
@@ -34,9 +41,10 @@ O Windows não deixa programas usarem a digital do PC por fora: ela fica presa a
 - Os PINs ficam no PC, cifrados com DPAPI, numa pasta que só administradores leem (`C:\ProgramData\RemoteControl`). O celular nunca envia nem guarda o PIN.
 - Cada pedido do celular vai assinado com HMAC-SHA256 usando a chave de pareamento. A chave não trafega. Pedidos repetidos e com horário errado são recusados. 10 assinaturas erradas em 1 minuto bloqueiam o IP por 5 minutos.
 - O auxiliar só digita se a tela de bloqueio estiver na frente. O PIN nunca cai num programa aberto.
-- O vídeo e o controle remoto (**Tela do PC**) usam a porta seguinte (8766), também sem cifra. A conexão só abre com a assinatura da chave de pareamento. Fora de casa, use o Tailscale.
+- O vídeo e o controle remoto (**Tela do PC**) usam a porta seguinte (8766), também sem cifra. A conexão só abre com a assinatura da chave de pareamento.
+- **Ponte na nuvem:** ela só repassa bytes. Quem confere a assinatura de cada pedido continua sendo o PC, e a chave nunca passa pela ponte. O endereço do PC na ponte é derivado da chave (`sha256(HMAC(chave, "relay-agent"))`): sem a chave não dá para achar nem se passar pelo PC. Do celular e do PC até a ponte a conexão é cifrada (wss/TLS); dentro da ponte o tráfego fica aberto, então ela vê o vídeo e as listas, mas não consegue mandar comandos.
 - Cada acesso remoto aparece nos Eventos: quem abriu e quanto tempo durou.
-- O tráfego não é cifrado (HTTP). Quem estiver na sua rede vê a lista de processos, mas não consegue mandar comandos. Para usar fora de casa, use [Tailscale](https://tailscale.com) em vez de abrir porta no roteador.
+- Na rede local o tráfego não é cifrado (HTTP). Quem estiver na sua rede vê a lista de processos, mas não consegue mandar comandos. Não abra porta no roteador: fora de casa a nuvem já resolve.
 
 ## Instalar no PC
 
@@ -81,6 +89,7 @@ Tudo fica em `C:\ProgramData\RemoteControl\config.json`. A janela edita os apps 
   "port": 8765,
   "shutdown_delay_seconds": 5,
   "unlock": { "wake_delay_ms": 1500, "key_delay_ms": 50, "press_enter": "auto", "wake_key": "space" },
+  "relay": { "enabled": true, "url": "wss://relay-production-26615f34.up.railway.app", "token": "" },
   "apps": [
     {
       "id": "claude",
@@ -95,6 +104,8 @@ Tudo fica em `C:\ProgramData\RemoteControl\config.json`. A janela edita os apps 
   ]
 }
 ```
+
+`relay` é opcional: sem ele vale a ponte padrão. `enabled: false` desliga a nuvem (só rede local). Para usar a sua própria ponte, troque `url`; se ela exigir token (variável `RELAY_TOKEN` no servidor), preencha `token`. O QR code leva esses dados para o app.
 
 Se o Claude não abrir pelo caminho padrão, edite o app na aba **Apps** e use **Escolher do menu Iniciar…**.
 
@@ -144,7 +155,7 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 - **Eventos:** logins, bloqueios, comandos recebidos, apps que abriram ou fecharam.
 - **Ligar o PC:** quando o PC está offline aparece o botão de Wake-on-LAN. O app aprende o MAC na primeira conexão. Precisa estar ativado na BIOS e na placa de rede.
 
-Na primeira vez, toque em **Ler QR code do PC**. O código traz todos os endereços do PC (inclusive o do Tailscale) e o app usa o primeiro que responder. Também dá para digitar endereço, porta e chave.
+Na primeira vez, toque em **Ler QR code do PC**. O código traz a chave e os endereços do PC na rede local. O app testa a rede local e a nuvem e usa o que responder. Também dá para digitar a chave à mão (o endereço local é opcional com a nuvem ligada). A tela inicial mostra se está **conectado pela rede local** ou **pela nuvem**.
 
 ## Atualizações
 
@@ -219,12 +230,25 @@ assinatura = hex(HMAC-SHA256(chave sem traços e em maiúsculas,
 | `GET /api/events` | Últimos eventos |
 | `POST /api/action` | `{"action": "unlock\|lock\|shutdown\|restart\|sleep\|hibernate\|cancel_shutdown\|open_app\|close_app\|kill_process\|status\|update_pc\|check_update", "target": "...", "force": false}`. Em `unlock`, `target` é o SID ou o nome do usuário (vazio = quem está na tela de bloqueio). |
 | Porta 8766 (TCP) | Streaming e controle remoto. Protocolo descrito em `windows/src/stream.h` |
+| Ponte (`relay/`) | WebSocket com canais: o canal 0 leva a API, o 1 leva o streaming. Protocolo em `relay/server.js` |
 | `GET /api/screen?max=1600&q=70` | Foto da tela em JPEG (`max` = largura máxima, `q` = qualidade). A assinatura cobre só o caminho |
 | `POST /api/command` | `{"text": "abre o claude"}` |
+
+## Ponte na nuvem (`relay/`)
+
+Servidor Node.js pequeno (`relay/server.js`), em Docker. Está publicado no Railway (projeto `remote-control-relay`) e atualiza sozinho a cada push que mexe em `relay/`.
+
+```bash
+cd relay && npm ci && npm test        # testes da ponte
+node relay/e2e.js wss://relay-production-26615f34.up.railway.app SUA-CHAVE   # testa API e vídeo de ponta a ponta
+```
+
+O CI do Windows roda a ponte local, o programa do PC e o `e2e.js` (API assinada, pedido sem assinatura recusado e alguns segundos de vídeo pelo túnel).
 
 ## Limitações conhecidas
 
 - Desbloquear só funciona com o serviço instalado (conta SYSTEM).
 - A digital e o rosto do Windows Hello não podem ser usados por fora. O celular sempre entra com o PIN.
-- Se o PC estiver dormindo ou desligado, só o Wake-on-LAN acorda. O resto precisa do PC ligado.
+- Se o PC estiver dormindo ou desligado, só o Wake-on-LAN acorda (e só na mesma rede). O resto precisa do PC ligado.
+- Pela nuvem o vídeo depende da internet dos dois lados e passa pelo servidor do Railway (EUA): espere mais atraso que na rede local. Se a rede não dá conta, o PC pula quadros em vez de acumular atraso.
 - A troca para o PIN depende dos nomes dos botões da tela de bloqueio (em português, inglês ou espanhol). Em outro idioma, ou se o Windows mudar a tela, ela pode falhar. Veja [Se o login não entrar](#se-o-login-não-entrar).

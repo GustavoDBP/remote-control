@@ -15,11 +15,11 @@ data class Settings(
     val relayUrl: String = DEFAULT_RELAY_URL,
     val relayToken: String = "",
 ) {
-    val relayActive get() = relayEnabled && relayUrl.isNotBlank() && !relayUrl.contains("PLACEHOLDER")
+    val relayActive get() = relayEnabled && relayUrl.isNotBlank()
     val configured get() = key.isNotBlank() && (host.isNotBlank() || relayActive)
 
     companion object {
-        const val DEFAULT_RELAY_URL = "wss://RELAY_HOST_PLACEHOLDER"
+        const val DEFAULT_RELAY_URL = "wss://relay-production-26615f34.up.railway.app"
     }
 }
 

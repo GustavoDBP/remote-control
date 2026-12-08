@@ -44,7 +44,7 @@ bool EnsureDataDir(std::string* error) {
   return true;
 }
 
-const char kDefaultRelayUrl[] = "wss://RELAY_HOST_PLACEHOLDER";
+const char kDefaultRelayUrl[] = "wss://relay-production-26615f34.up.railway.app";
 
 json DefaultConfigJson() {
   json j;

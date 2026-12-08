@@ -69,6 +69,17 @@ jobs:
           Get-ChildItem $dir -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 30 }
           Stop-Process -Id $pc.Id -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
+          if ($code -ne 0) { exit $code }
+
+          # Agora a ponte publicada no Railway (config sem "relay" = endereço padrão), pela internet.
+          Write-Output '--- ponte publicada ---'
+          '{"port":8765,"bind":"0.0.0.0","key":"' + $key + '"}' | Set-Content -Encoding utf8NoBOM "$dir\config.json"
+          $pc = Start-Process -FilePath build/Release/RemoteControl.exe -ArgumentList 'run' -PassThru
+          Start-Sleep -Seconds 4
+          node relay/e2e.js wss://relay-production-26615f34.up.railway.app $key 4
+          $code = $LASTEXITCODE
+          Get-ChildItem $dir -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 5 }
+          Stop-Process -Id $pc.Id -Force -ErrorAction SilentlyContinue
           exit $code
       - uses: actions/upload-artifact@v4
         with:

@@ -16,6 +16,7 @@
 #include "updater.h"
 #include "util.h"
 #include "version.h"
+#include "stream.h"
 
 namespace rc {
 
@@ -80,7 +81,10 @@ int RunServer(HANDLE stopEvent, bool service) {
     return 2;
   }
   StartMonitor(&store);
+  StreamServer stream(&store);
+  if (!stream.Start(&err)) Log("Streaming desligado: " + err);
   if (service) {
+    RefreshFirewall();
     // O login agora é só por PIN: tira o módulo da tela de login e as senhas das versões anteriores.
     RemoveLegacyLogonModule();
     PurgeSavedPasswords();
@@ -93,6 +97,7 @@ int RunServer(HANDLE stopEvent, bool service) {
   AddEvent("service", "Remote Control parando");
   StopUpdateChecker();
   StopMonitor();
+  stream.Stop();
   server.Stop();
   return 0;
 }

@@ -18,6 +18,7 @@
 #include "util.h"
 #include "version.h"
 #include "screen.h"
+#include "stream.h"
 
 using namespace rc;
 
@@ -108,6 +109,7 @@ void Help() {
   Print("  RemoteControl show-key    mostra endereço, porta e chave");
   Print("  RemoteControl run         roda numa janela de console, para testes");
   Print("  RemoteControl parse \"abre o claude\"   mostra como a frase seria entendida");
+  Print("  RemoteControl stream-test [arquivo.h264] [segundos]   testa a captura e o vídeo H.264");
 }
 
 }  // namespace
@@ -129,6 +131,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   }
   if (cmd == "--lock") return RunLockHelper();
   if (cmd == "--wake") return RunWakeHelper();
+  if (cmd == "--stream" && args.size() >= 4) {
+    return RunStreamHelper(std::atoi(args[1].c_str()), std::atoi(args[2].c_str()), std::atoi(args[3].c_str()));
+  }
   if (cmd == "--screenshot" && args.size() >= 4) {
     return RunScreenshotHelper(std::atoi(args[1].c_str()), std::atoi(args[2].c_str()), Wide(args[3]));
   }
@@ -149,6 +154,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   if (cmd == "install") rc = CmdInstall();
   else if (cmd == "uninstall") rc = CmdUninstall();
   else if (cmd == "show-key" || cmd == "info") rc = RequireAdmin() ? (PrintConnectionInfo(), 0) : 1;
+  else if (cmd == "stream-test") {
+    rc = RunStreamSelfTest(Wide(args.size() >= 2 ? args[1] : std::string("stream-test.h264")),
+                           args.size() >= 3 ? std::atoi(args[2].c_str()) : 3);
+  }
   else if (cmd == "parse" && args.size() >= 2) {
     std::string text;
     for (size_t i = 1; i < args.size(); ++i) text += (i > 1 ? " " : "") + args[i];

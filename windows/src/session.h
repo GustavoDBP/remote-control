@@ -30,6 +30,19 @@ SessionInfo QuerySession(DWORD id);
 LaunchResult RunSelfAsSystem(DWORD session, const std::wstring& args, const std::wstring& desktop,
                              const std::string& stdinData, DWORD timeoutMs);
 
+// Auxiliar que fica rodando e conversa pelo stdin/stdout (streaming da tela).
+struct PipedProcess {
+  HANDLE process = nullptr;
+  HANDLE input = nullptr;   // escrever aqui = stdin do auxiliar
+  HANDLE output = nullptr;  // ler daqui = stdout do auxiliar
+  void Close();
+};
+
+// Roda este executável com stdin/stdout ligados a pipes. asSystem = como SYSTEM na sessão/desktop
+// indicados (serviço); senão, como o próprio usuário (modo de teste).
+bool StartSelfPiped(bool asSystem, DWORD session, const std::wstring& args, const std::wstring& desktop,
+                    PipedProcess* out, std::string* error);
+
 // Abre um programa como o usuário logado na sessão (sem privilégios elevados).
 // path aceita variáveis de ambiente do usuário, como %LOCALAPPDATA%.
 // hidden = true: sem janela de console (para o auxiliar interno).

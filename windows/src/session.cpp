@@ -231,6 +231,86 @@ LaunchResult RunSelfAsSystem(DWORD session, const std::wstring& args, const std:
   return WaitFor(pi, true, timeoutMs);
 }
 
+void PipedProcess::Close() {
+  if (input) CloseHandle(input);
+  if (output) CloseHandle(output);
+  if (process) CloseHandle(process);
+  input = output = process = nullptr;
+}
+
+bool StartSelfPiped(bool asSystem, DWORD session, const std::wstring& args, const std::wstring& desktop,
+                    PipedProcess* out, std::string* error) {
+  auto failWith = [&](const std::string& msg) {
+    if (error) *error = msg;
+    return false;
+  };
+  Handle tok;
+  if (asSystem) {
+    Handle self;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &self.h)) {
+      return failWith(LastErrorMessage("OpenProcessToken"));
+    }
+    if (!DuplicateTokenEx(self.h, TOKEN_ALL_ACCESS, nullptr, SecurityImpersonation, TokenPrimary, &tok.h)) {
+      return failWith(LastErrorMessage("DuplicateTokenEx"));
+    }
+    if (!SetTokenInformation(tok.h, TokenSessionId, &session, sizeof(session))) {
+      return failWith(LastErrorMessage("SetTokenInformation(TokenSessionId)"));
+    }
+  }
+
+  SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+  Handle inRd, inWr, outRd, outWr;
+  if (!CreatePipe(&inRd.h, &inWr.h, &sa, 64 * 1024) || !CreatePipe(&outRd.h, &outWr.h, &sa, 256 * 1024)) {
+    return failWith(LastErrorMessage("CreatePipe"));
+  }
+  SetHandleInformation(inWr.h, HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(outRd.h, HANDLE_FLAG_INHERIT, 0);
+
+  SIZE_T attrSize = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
+  std::vector<BYTE> attrBuf(attrSize);
+  auto attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrBuf.data());
+  if (!InitializeProcThreadAttributeList(attrs, 1, 0, &attrSize)) {
+    return failWith(LastErrorMessage("InitializeProcThreadAttributeList"));
+  }
+  HANDLE inherit[2] = {inRd.h, outWr.h};
+  UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit), nullptr,
+                            nullptr);
+
+  STARTUPINFOEXW si{};
+  si.StartupInfo.cb = sizeof(si);
+  std::wstring desk = desktop;
+  if (asSystem) si.StartupInfo.lpDesktop = desk.data();
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+  si.StartupInfo.wShowWindow = SW_HIDE;
+  si.StartupInfo.hStdInput = inRd.h;
+  si.StartupInfo.hStdOutput = outWr.h;
+  si.StartupInfo.hStdError = outWr.h;  // não usado; só para não herdar outra coisa
+  si.lpAttributeList = attrs;
+
+  std::wstring exe = SelfPath();
+  std::wstring cmd = Quote(exe) + L" " + args;
+  PROCESS_INFORMATION pi{};
+  DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
+  BOOL created = asSystem ? CreateProcessAsUserW(tok.h, exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, flags,
+                                                 nullptr, nullptr, &si.StartupInfo, &pi)
+                          : CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, flags, nullptr, nullptr,
+                                           &si.StartupInfo, &pi);
+  DWORD createErr = GetLastError();
+  DeleteProcThreadAttributeList(attrs);
+  if (!created) {
+    SetLastError(createErr);
+    return failWith(LastErrorMessage(asSystem ? "CreateProcessAsUser" : "CreateProcess"));
+  }
+  CloseHandle(pi.hThread);
+  out->process = pi.hProcess;
+  out->input = inWr.h;
+  out->output = outRd.h;
+  inWr.h = nullptr;
+  outRd.h = nullptr;
+  return true;
+}
+
 LaunchResult RunAsUser(DWORD session, const std::wstring& path, const std::wstring& args, bool wait,
                        DWORD timeoutMs, bool hidden) {
   LaunchResult r;

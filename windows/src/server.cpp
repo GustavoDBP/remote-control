@@ -46,17 +46,21 @@ void Deny(httplib::Response& res, int status, const std::string& msg) {
   SendJson(res, {{"ok", false}, {"message", msg}, {"server_time", UnixNow()}}, status);
 }
 
-bool Authorize(const Config& cfg, const httplib::Request& req, httplib::Response& res) {
+}  // namespace
+
+bool CheckSignature(const Config& cfg, const std::string& ip, const std::string& method, const std::string& path,
+                    const std::string& ts, const std::string& nonce, const std::string& sigIn,
+                    const std::string& body, std::string* why, int* status) {
   int64_t now = UnixNow();
-  const std::string& ip = req.remote_addr;
   std::lock_guard<std::mutex> lock(g_authMu);
 
   auto& f = g_failures[ip];
   if (f.blockedUntil > now) {
-    Deny(res, 429, "Muitas tentativas inválidas. Tente de novo em alguns minutos.");
+    *status = 429;
+    *why = "Muitas tentativas inválidas. Tente de novo em alguns minutos.";
     return false;
   }
-  auto fail = [&](const std::string& why) {
+  auto fail = [&](const std::string& msg) {
     if (now - f.windowStart > 60) {
       f.windowStart = now;
       f.count = 0;
@@ -65,13 +69,12 @@ bool Authorize(const Config& cfg, const httplib::Request& req, httplib::Response
       f.blockedUntil = now + 300;
       AddEvent("security", "IP " + ip + " bloqueado por 5 min (muitas assinaturas inválidas)");
     }
-    Deny(res, 401, why);
+    *status = 401;
+    *why = msg;
     return false;
   };
 
-  std::string ts = req.get_header_value("X-RC-Time");
-  std::string nonce = req.get_header_value("X-RC-Nonce");
-  std::string sig = LowerAscii(req.get_header_value("X-RC-Signature"));
+  std::string sig = LowerAscii(sigIn);
   if (ts.empty() || nonce.size() < 16 || nonce.size() > 64 || sig.size() != 64) {
     return fail("Pedido sem assinatura. Confira a chave no app.");
   }
@@ -86,14 +89,27 @@ bool Authorize(const Config& cfg, const httplib::Request& req, httplib::Response
   }
   if (g_nonces.count(nonce)) return fail("Pedido repetido recusado.");
 
-  std::string canonical =
-      req.method + "\n" + req.path + "\n" + ts + "\n" + nonce + "\n" + ToHex(Sha256(req.body));
+  std::string canonical = method + "\n" + path + "\n" + ts + "\n" + nonce + "\n" + ToHex(Sha256(body));
   std::string expected = ToHex(HmacSha256(NormalizePairingKey(cfg.key), canonical));
   if (!ConstantTimeEquals(expected, sig)) return fail("Assinatura inválida. A chave do app está certa?");
 
   g_nonces[nonce] = now;
   f.count = 0;
   return true;
+}
+
+namespace {
+
+bool Authorize(const Config& cfg, const httplib::Request& req, httplib::Response& res) {
+  std::string why;
+  int status = 401;
+  if (CheckSignature(cfg, req.remote_addr, req.method, req.path, req.get_header_value("X-RC-Time"),
+                     req.get_header_value("X-RC-Nonce"), req.get_header_value("X-RC-Signature"), req.body, &why,
+                     &status)) {
+    return true;
+  }
+  Deny(res, status, why);
+  return false;
 }
 
 }  // namespace

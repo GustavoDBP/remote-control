@@ -35,6 +35,8 @@ add_executable(RemoteControl WIN32
   src/users.cpp
   src/logonscreen.cpp
   src/screen.cpp
+  src/streamhelper.cpp
+  src/streamserver.cpp
   src/util.cpp
   src/resources.rc
   third_party/qrcodegen.cpp
@@ -50,6 +52,7 @@ target_compile_definitions(RemoteControl PRIVATE
 target_link_libraries(RemoteControl PRIVATE
   ws2_32 wtsapi32 userenv advapi32 bcrypt crypt32 iphlpapi powrprof psapi
   shell32 ole32 oleaut32 comctl32 comdlg32 uuid winhttp netapi32
+  mfplat mfuuid
 )
 
 if(MSVC)

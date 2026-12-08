@@ -18,6 +18,9 @@ bool IsServiceInstalled();
 // Remove o módulo da tela de login que as versões 1.2.8 e 1.2.9 instalavam.
 void RemoveLegacyLogonModule();
 
+// Libera no firewall a porta da API e a do streaming (API + 1). O serviço chama ao iniciar.
+void RefreshFirewall();
+
 bool RegenerateKey(std::string* error);
 
 // Texto do QR code que o app do celular lê.

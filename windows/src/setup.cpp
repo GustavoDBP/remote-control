@@ -89,10 +89,18 @@ void ConfigureFirewall(const std::wstring& exe, int port) {
   std::wstring rule = std::wstring(L"name=\"") + RC_FIREWALL_RULE + L"\"";
   RunHidden(L"netsh advfirewall firewall delete rule " + rule);
   RunHidden(L"netsh advfirewall firewall add rule " + rule + L" dir=in action=allow enable=yes program=\"" + exe +
-            L"\" protocol=TCP localport=" + std::to_wstring(port) + L" profile=private,domain");
+            L"\" protocol=TCP localport=" + std::to_wstring(port) + L"," + std::to_wstring(port + 1) +
+            L" profile=private,domain");
 }
 
 }  // namespace
+
+void RefreshFirewall() {
+  json j;
+  std::string err;
+  if (!LoadConfigJson(&j, &err)) return;
+  ConfigureFirewall(SelfPath(), ParseConfig(j).port);
+}
 
 bool IsElevated() {
   HANDLE tok = nullptr;

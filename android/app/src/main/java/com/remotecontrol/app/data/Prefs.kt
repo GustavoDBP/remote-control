@@ -9,8 +9,6 @@ data class Settings(
     /** Guardados da última conexão, para ligar o PC com Wake-on-LAN. */
     val mac: String = "",
     val broadcast: List<String> = emptyList(),
-    /** Pede a digital (ou o bloqueio do celular) antes de entrar no PC. */
-    val requireBiometric: Boolean = true,
 ) {
     val configured get() = host.isNotBlank() && key.isNotBlank()
 }
@@ -24,7 +22,6 @@ class Prefs(context: Context) {
         key = sp.getString("key", "") ?: "",
         mac = sp.getString("mac", "") ?: "",
         broadcast = (sp.getString("broadcast", "") ?: "").split(',').filter { it.isNotBlank() },
-        requireBiometric = sp.getBoolean("require_biometric", true),
     )
 
     fun save(s: Settings) {
@@ -34,7 +31,6 @@ class Prefs(context: Context) {
             .putString("key", s.key.trim())
             .putString("mac", s.mac)
             .putString("broadcast", s.broadcast.joinToString(","))
-            .putBoolean("require_biometric", s.requireBiometric)
             .apply()
     }
 }

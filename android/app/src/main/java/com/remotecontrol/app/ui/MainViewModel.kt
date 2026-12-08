@@ -118,16 +118,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun unlock(user: com.remotecontrol.app.data.PcUser?) =
         runAction("unlock", if (user != null) "Entrando como ${user.displayName}" else "Fazendo login", user?.sid.orEmpty())
 
-    fun setRequireBiometric(on: Boolean) {
-        val s = _state.value.settings.copy(requireBiometric = on)
-        prefs.save(s)
-        _state.update { it.copy(settings = s) }
-    }
-
-    fun notify(message: String) {
-        viewModelScope.launch { _messages.emit(message) }
-    }
-
     private fun buildClient(s: Settings) {
         client = if (s.configured) RcClient(s.host, s.port, s.key) else null
     }

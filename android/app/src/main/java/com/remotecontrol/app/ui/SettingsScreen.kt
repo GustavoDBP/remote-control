@@ -2,7 +2,6 @@ package com.remotecontrol.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +33,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -60,8 +58,6 @@ fun SettingsScreen(
     pcVersion: String?,
     checkingUpdates: Boolean,
     onCheckUpdates: () -> Unit,
-    requireBiometric: Boolean,
-    onRequireBiometric: (Boolean) -> Unit,
 ) {
     var host by rememberSaveable { mutableStateOf(settings.host) }
     var port by rememberSaveable { mutableStateOf(settings.port.toString()) }
@@ -169,21 +165,6 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            Text("Segurança", style = MaterialTheme.typography.titleSmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Pedir a digital para entrar no PC", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Antes de fazer login, o celular confirma que é você (digital, rosto ou o bloqueio do celular).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                androidx.compose.material3.Switch(checked = requireBiometric, onCheckedChange = onRequireBiometric)
-            }
 
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()

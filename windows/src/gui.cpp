@@ -40,7 +40,7 @@ const UINT_PTR kTimerId = 1;
 enum Id {
   IDC_TAB = 100,
   IDC_INSTALL = 110, IDC_UNINSTALL, IDC_NETFIX, IDC_COPYKEY, IDC_NEWKEY, IDC_UPDATE, IDC_AUTOUPDATE,
-  IDC_USERS = 130, IDC_USER_PW, IDC_USER_PIN, IDC_USER_CLEAR, IDC_USER_REFRESH,
+  IDC_USERS = 130, IDC_USER_PIN, IDC_USER_CLEAR, IDC_USER_REFRESH,
   IDC_APPS = 140, IDC_APP_ADD, IDC_APP_EDIT, IDC_APP_DEL,
   IDC_PROCS = 150, IDC_PROC_ADD, IDC_PROC_DEL,
   IDC_LOG = 160, IDC_LOG_REFRESH, IDC_LOG_FOLDER,
@@ -65,7 +65,7 @@ SvcLook g_svcLook = SvcLook::kBad;
 
 struct Controls {
   HWND svcStatus, install, uninstall, netWarn, netFix, qr, addr, port, key, version, update, autoUpdate;
-  HWND users, usersNote;
+  HWND users;
   HWND apps, procs, log;
 } c{};
 
@@ -623,7 +623,7 @@ bool AnySecretSaved() {
   Config cfg = ParseConfig(j);
   if (!cfg.pin_protected.empty()) return true;
   for (const auto& [sid, u] : cfg.users) {
-    if (!u.password_protected.empty() || !u.pin_protected.empty()) return true;
+    if (!u.pin_protected.empty()) return true;
   }
   return false;
 }
@@ -642,7 +642,7 @@ void StartServiceTask(bool install) {
       msg = (install ? "Não consegui instalar: " : "Não consegui remover: ") + err;
     } else if (install) {
       msg = "Pronto! O serviço está rodando e vai iniciar junto com o Windows.";
-      if (!AnySecretSaved()) msg += "\n\nAgora salve a senha (ou o PIN) de quem vai entrar pelo celular na aba \"Usuários\".";
+      if (!AnySecretSaved()) msg += "\n\nAgora salve o PIN de quem vai entrar pelo celular na aba \"Usuários\".";
       msg += "\n\nNo celular, abra o app e leia o QR code desta tela.";
     } else {
       msg = "Serviço removido. Suas configurações ficaram guardadas.";
@@ -652,7 +652,6 @@ void StartServiceTask(bool install) {
 }
 
 std::vector<WinUser> g_users;
-bool g_usersWarn = false;
 
 // O PIN antigo (de antes da lista de usuários) passa a ser do usuário da tela de bloqueio.
 void MigrateOldPin() {
@@ -675,31 +674,17 @@ void MigrateOldPin() {
 void FillUsers() {
   g_users = ListWindowsUsers();
   MigrateOldPin();
+  PurgeSavedPasswords();
   json j;
   if (!LoadCfg(&j)) return;
   Config cfg = ParseConfig(j);
   SendMessageW(c.users, LVM_DELETEALLITEMS, 0, 0);
-  std::string pinOnlyBio;
   for (const auto& u : g_users) {
     const UserSecrets* sec = SecretsFor(cfg, u.sid);
-    bool bio = UsesWindowsHelloBiometrics(u.sid);
-    bool hasPw = sec && !sec->password_protected.empty();
-    if (bio && !hasPw && pinOnlyBio.empty()) pinOnlyBio = DisplayName(u);
     std::string account = u.kind == "microsoft" ? u.email : u.kind == "domain" ? u.logonDomain + "\\" + u.name : u.name;
     std::string session = !u.loggedIn ? "" : u.locked ? "bloqueada" : u.onScreen ? "na tela" : "aberta";
-    std::string pinCell = sec && !sec->pin_protected.empty() ? (bio ? "salvo, não serve*" : "salvo") : "—";
-    LvAdd(c.users, {DisplayName(u), account, hasPw ? "salva" : "—", pinCell, session});
+    LvAdd(c.users, {DisplayName(u), account, sec && !sec->pin_protected.empty() ? "salvo" : "—", session});
   }
-  g_usersWarn = !pinOnlyBio.empty();
-  SetText(c.usersNote,
-          g_usersWarn
-              ? "* " + pinOnlyBio + " entra com a digital ou o rosto no PC, e aí o PIN digitado não funciona. "
-                "Clique em \"Salvar senha…\" para entrar pela digital do celular. "
-                "Conta Microsoft: é a senha do e-mail."
-              : std::string("Conta Microsoft: use a senha da conta (a do e-mail), não o PIN.\n"
-                            "Se o login por senha não funcionar, veja em Configurações › Contas › Opções de entrada "
-                            "se está ligado \"permitir apenas o Windows Hello\" e desligue."));
-  InvalidateRect(c.usersNote, nullptr, TRUE);
   if (!g_users.empty()) {
     LVITEMW it{};
     it.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
@@ -708,8 +693,8 @@ void FillUsers() {
   }
 }
 
-// Pede senha/PIN duas vezes. Senha é conferida com o Windows antes de salvar.
-void SaveSecretDialog(bool pin) {
+// Pede o PIN duas vezes e salva.
+void SavePinDialog() {
   int sel = LvSelected(c.users);
   if (sel < 0 || sel >= (int)g_users.size()) {
     Ask(g_main, "Escolha um usuário na lista.", MB_ICONINFORMATION);
@@ -719,10 +704,8 @@ void SaveSecretDialog(bool pin) {
   HWND e1 = nullptr, e2 = nullptr;
   DialogCtx ctx;
   ctx.onCreate = [&](HWND d) {
-    std::string head = (pin ? "PIN do Windows de " : "Senha do Windows de ") + DisplayName(u);
-    if (u.kind == "microsoft" && !pin) head += " (a senha da conta Microsoft " + u.email + ")";
-    Label(d, W(head), 15, 12, 390, 40);
-    Label(d, pin ? L"PIN:" : L"Senha:", 15, 63, 100, 20);
+    Label(d, W("PIN do Windows de " + DisplayName(u)), 15, 12, 390, 40);
+    Label(d, L"PIN:", 15, 63, 100, 20);
     e1 = Edit(d, L"", 120, 60, 285, 24, 401, ES_PASSWORD);
     Label(d, L"Repita:", 15, 97, 100, 20);
     e2 = Edit(d, L"", 120, 94, 285, 24, 402, ES_PASSWORD);
@@ -738,21 +721,16 @@ void SaveSecretDialog(bool pin) {
       SecureZeroMemory(b.data(), b.size());
     };
     if (a.empty()) {
-      Ask(d, "Digite " + std::string(pin ? "o PIN." : "a senha."), MB_ICONINFORMATION);
+      Ask(d, "Digite o PIN.", MB_ICONINFORMATION);
       return false;
     }
     if (a != b) {
       wipe();
-      Ask(d, std::string(pin ? "Os PINs" : "As senhas") + " não são iguais.", MB_ICONWARNING);
+      Ask(d, "Os dois PINs não são iguais.", MB_ICONWARNING);
       return false;
     }
     std::string err;
-    if (!pin && !VerifyWindowsPassword(u, a, &err)) {
-      wipe();
-      Ask(d, "O Windows não aceitou esta senha: " + err + ".", MB_ICONWARNING);
-      return false;
-    }
-    bool ok = SaveUserSecret(u, pin ? "pin" : "password", a, &err);
+    bool ok = SaveUserPin(u, a, &err);
     wipe();
     if (!ok) {
       Ask(d, "Não consegui salvar: " + err, MB_ICONERROR);
@@ -760,9 +738,9 @@ void SaveSecretDialog(bool pin) {
     }
     return true;
   };
-  if (RunModal(g_main, pin ? L"Salvar PIN" : L"Salvar senha", 420, 180, ctx)) {
+  if (RunModal(g_main, L"Salvar PIN", 420, 180, ctx)) {
     FillUsers();
-    Ask(g_main, (pin ? "PIN de " : "Senha de ") + DisplayName(u) + (pin ? " salvo." : " salva."), MB_ICONINFORMATION);
+    Ask(g_main, "PIN de " + DisplayName(u) + " salvo.", MB_ICONINFORMATION);
   }
 }
 
@@ -770,11 +748,11 @@ void ClearSecrets() {
   int sel = LvSelected(c.users);
   if (sel < 0 || sel >= (int)g_users.size()) return;
   const WinUser& u = g_users[(size_t)sel];
-  if (Ask(g_main, "Apagar a senha e o PIN salvos de " + DisplayName(u) + "?", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+  if (Ask(g_main, "Apagar o PIN salvo de " + DisplayName(u) + "?", MB_YESNO | MB_ICONQUESTION) != IDYES) {
     return;
   }
   std::string err;
-  if (!ClearUserSecret(u.sid, "password", &err) || !ClearUserSecret(u.sid, "pin", &err)) {
+  if (!ClearUserPin(u.sid, &err)) {
     Ask(g_main, "Erro: " + err, MB_ICONERROR);
   }
   FillUsers();
@@ -818,17 +796,19 @@ void BuildConnectPage(HWND p) {
 void BuildUsersPage(HWND p) {
   Label(p, L"Quem pode entrar pelo celular", 10, 10, 400, 22, g_bold);
   Label(p,
-        L"Senha: entra como qualquer usuário, mesmo com outra pessoa na tela. É o melhor jeito.\n"
-        L"PIN: só entra como quem já aparece na tela de bloqueio (o PC digita o PIN).\n"
-        L"Tudo fica guardado só neste PC, cifrado pelo Windows.",
+        L"Salve o PIN do Windows de cada usuário. Ao fazer login pelo celular, o PC escolhe o usuário na tela "
+        L"de bloqueio, troca para PIN se a tela estiver pedindo digital ou rosto, e digita o PIN.\n"
+        L"Os PINs ficam guardados só neste PC, cifrados pelo Windows.",
         10, 36, 585, 52);
   c.users = MakeListView(p, 10, 94, 585, 250, IDC_USERS);
-  LvColumns(c.users, {{L"Usuário", 135}, {L"Conta", 160}, {L"Senha", 55}, {L"PIN", 130}, {L"Sessão", 80}});
-  Button(p, L"Salvar senha…", 10, 352, 125, 30, IDC_USER_PW);
-  Button(p, L"Salvar PIN…", 140, 352, 115, 30, IDC_USER_PIN);
-  Button(p, L"Apagar", 260, 352, 90, 30, IDC_USER_CLEAR);
+  LvColumns(c.users, {{L"Usuário", 170}, {L"Conta", 210}, {L"PIN", 80}, {L"Sessão", 100}});
+  Button(p, L"Salvar PIN…", 10, 352, 125, 30, IDC_USER_PIN);
+  Button(p, L"Apagar", 140, 352, 90, 30, IDC_USER_CLEAR);
   Button(p, L"Atualizar lista", 485, 352, 110, 30, IDC_USER_REFRESH);
-  c.usersNote = Label(p, L"", 10, 396, 585, 66);
+  Label(p,
+        L"Se o login pelo celular não entrar, veja o arquivo logon-screen.txt na pasta do Log: ele mostra o que "
+        L"o programa encontrou na tela de bloqueio.",
+        10, 396, 585, 40);
 }
 
 void BuildAppsPage(HWND p) {
@@ -943,8 +923,7 @@ void OnCommand(int id) {
       RefreshStatus();
       break;
     }
-    case IDC_USER_PW: SaveSecretDialog(false); break;
-    case IDC_USER_PIN: SaveSecretDialog(true); break;
+    case IDC_USER_PIN: SavePinDialog(); break;
     case IDC_USER_CLEAR: ClearSecrets(); break;
     case IDC_USER_REFRESH: FillUsers(); break;
     case IDC_APP_ADD: AddApp(); break;
@@ -1083,7 +1062,7 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
       auto* nm = reinterpret_cast<NMHDR*>(lp);
       if (nm->hwndFrom == g_tab && nm->code == TCN_SELCHANGE) ShowPage(TabCtrl_GetCurSel(g_tab));
       if (nm->hwndFrom == c.apps && nm->code == NM_DBLCLK) EditApp();
-      if (nm->hwndFrom == c.users && nm->code == NM_DBLCLK) SaveSecretDialog(false);
+      if (nm->hwndFrom == c.users && nm->code == NM_DBLCLK) SavePinDialog();
       return 0;
     }
     case WM_CTLCOLORSTATIC: {
@@ -1094,7 +1073,7 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         SetTextColor(dc, g_svcLook == SvcLook::kGood ? RGB(20, 130, 60)
                          : g_svcLook == SvcLook::kWarn ? RGB(170, 110, 0)
                                                        : RGB(190, 30, 30));
-      } else if (ctl == c.netWarn || (ctl == c.usersNote && g_usersWarn)) {
+      } else if (ctl == c.netWarn) {
         SetTextColor(dc, RGB(190, 30, 30));
       }
       return (LRESULT)GetSysColorBrush(COLOR_WINDOW);

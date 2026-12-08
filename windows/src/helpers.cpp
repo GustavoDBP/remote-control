@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "config.h"
+#include "logonscreen.h"
 #include "util.h"
 
 namespace rc {
@@ -103,41 +105,67 @@ bool WaitUnlocked(int timeoutMs) {
 
 int RunTypePinHelper(int wakeDelayMs, int keyDelayMs, const std::string& pressEnter,
                      const std::string& wakeKey) {
-  std::string pinUtf8 = ReadStdin();
+  std::string input = ReadStdin();
+  size_t nl = input.find('\n');
+  std::string pinUtf8 = input.substr(0, nl);
+  std::string namesLine = nl == std::string::npos ? "" : input.substr(nl + 1);
+  SecureZeroMemory(input.data(), input.size());
+  while (!pinUtf8.empty() && pinUtf8.back() == '\r') pinUtf8.pop_back();
   if (pinUtf8.empty()) return kPinEmpty;
   std::wstring pin = Wide(pinUtf8);
   SecureZeroMemory(pinUtf8.data(), pinUtf8.size());
+  std::vector<std::string> names;
+  for (size_t start = 0; start <= namesLine.size();) {
+    size_t tab = namesLine.find('\t', start);
+    std::string n = Trim(namesLine.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
+    if (!n.empty()) names.push_back(n);
+    if (tab == std::string::npos) break;
+    start = tab + 1;
+  }
+  auto wipe = [&] { SecureZeroMemory(pin.data(), pin.size() * sizeof(wchar_t)); };
 
   HDESK desk = OpenInputDesktop(0, FALSE, GENERIC_ALL);
-  if (!desk || !SetThreadDesktop(desk)) return kPinNoDesktop;
+  if (!desk || !SetThreadDesktop(desk)) return wipe(), kPinNoDesktop;
 
   // Segurança: só digita se a tela de login/bloqueio estiver na frente.
   // Assim o PIN nunca vai parar em outro programa.
-  if (!OnLogonDesktop()) return kPinNotLocked;
+  if (!OnLogonDesktop()) return wipe(), kPinNotLocked;
 
   SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
   NudgeMouse();
   Sleep(300);
 
-  // Tira a "cortina" (a imagem com o relógio) e espera a caixa do PIN aparecer.
+  // Tira a "cortina" (a imagem com o relógio) e espera a tela de entrada aparecer.
   WORD wake = WakeKeyCode(wakeKey);
-  if (wake && !TapKey(wake, 0)) return kPinInputFailed;
+  if (wake && !TapKey(wake, 0)) return wipe(), kPinInputFailed;
   Sleep(wakeDelayMs);
-  if (!OnLogonDesktop()) return kPinUnlocked;
+  if (!OnLogonDesktop()) return wipe(), kPinUnlocked;
+
+  // Lê a tela: escolhe o usuário e, se a tela pedir digital/rosto/senha, troca para PIN.
+  bool foundBox = false;
+  {
+    LogonScreen screen;
+    if (screen.ok()) {
+      if (!names.empty() && screen.SelectUser(names) == LogonScreen::UserPick::kNotFound) {
+        screen.Dump(DataDir() + L"\\logon-screen.txt");
+        return wipe(), kPinUserNotFound;
+      }
+      foundBox = screen.FocusPinBox();
+      if (!foundBox) screen.Dump(DataDir() + L"\\logon-screen.txt");
+    }
+  }
+  if (!OnLogonDesktop()) return wipe(), kPinUnlocked;
 
   // Limpa o que tiver na caixa (a tecla de acordar pode ter ido parar lá).
   for (size_t i = 0; i < pin.size() + 4; ++i) {
-    if (!TapKey(VK_BACK, 10)) return kPinInputFailed;
+    if (!TapKey(VK_BACK, 10)) return wipe(), kPinInputFailed;
   }
 
   for (wchar_t c : pin) {
     if (!OnLogonDesktop()) break;  // alguém desbloqueou no meio: para de digitar
-    if (!TypeChar(c, keyDelayMs)) {
-      SecureZeroMemory(pin.data(), pin.size() * sizeof(wchar_t));
-      return kPinInputFailed;
-    }
+    if (!TypeChar(c, keyDelayMs)) return wipe(), kPinInputFailed;
   }
-  SecureZeroMemory(pin.data(), pin.size() * sizeof(wchar_t));
+  wipe();
 
   // PIN numérico costuma entrar sozinho. Se não entrou, aperta Enter.
   bool unlocked = WaitUnlocked(1500);
@@ -145,7 +173,8 @@ int RunTypePinHelper(int wakeDelayMs, int keyDelayMs, const std::string& pressEn
     if (OnLogonDesktop()) TapKey(VK_RETURN, 0);
     unlocked = WaitUnlocked(6000);
   }
-  return unlocked ? kPinUnlocked : kPinStillLocked;
+  if (unlocked) return kPinUnlocked;
+  return foundBox ? kPinStillLocked : kPinNoPinBox;
 }
 
 int RunWakeHelper() {

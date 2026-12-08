@@ -11,9 +11,12 @@ enum TypePinExit {
   kPinNoDesktop = 12,      // não conseguiu acessar a tela de login
   kPinInputFailed = 13,    // SendInput falhou
   kPinEmpty = 14,          // não recebeu PIN
+  kPinUserNotFound = 15,   // não achou o usuário pedido na tela
+  kPinNoPinBox = 16,       // não achou a caixa do PIN (grava logon-screen.txt)
 };
 
-// Roda como SYSTEM na sessão do console. Lê o PIN da entrada padrão.
+// Roda como SYSTEM na sessão do console. Lê da entrada padrão: PIN na 1ª linha e, se for
+// para trocar de usuário, os nomes aceitos na 2ª (separados por tab).
 int RunTypePinHelper(int wakeDelayMs, int keyDelayMs, const std::string& pressEnter,
                      const std::string& wakeKey);
 

@@ -10,7 +10,6 @@ struct ActionRequest {
                        // open_app, close_app, kill_process, status
   std::string target;  // id do app, nome do .exe, PID ou (unlock) SID/nome do usuário
   bool force = false;  // desligar/reiniciar fechando programas à força
-  std::string method;  // unlock: "auto" (padrão), "password" ou "pin"
 };
 
 // Executa e devolve {"ok": bool, "message": "..."}.

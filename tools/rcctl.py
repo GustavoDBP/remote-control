@@ -66,7 +66,6 @@ def main():
     a.add_argument("action")
     a.add_argument("target", nargs="?", default="")
     a.add_argument("--force", action="store_true")
-    a.add_argument("--method", default="", help="unlock: password ou pin")
     args = p.parse_args()
 
     cl = Client(args.host, args.port, args.key)
@@ -77,8 +76,7 @@ def main():
         code, body = cl.request("POST", "/api/command", {"text": args.text})
     else:
         code, body = cl.request("POST", "/api/action",
-                                {"action": args.action, "target": args.target, "force": args.force,
-                                 "method": args.method})
+                                {"action": args.action, "target": args.target, "force": args.force})
     print(json.dumps(body, indent=2, ensure_ascii=False))
     sys.exit(0 if code == 200 else 1)
 

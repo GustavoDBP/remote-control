@@ -34,20 +34,14 @@ const WinUser* FindWindowsUser(const std::vector<WinUser>& users, const std::str
 // Usuário que a tela de bloqueio mostra (o da sessão do monitor ou o último que entrou).
 std::string LockScreenUserSid();
 
-// O usuário cadastrou digital ou rosto no Windows Hello? (aí a tela de bloqueio abre pedindo isso, não o PIN)
-bool UsesWindowsHelloBiometrics(const std::string& sid);
-
-// Confere a senha com o Windows. Não abre sessão.
-bool VerifyWindowsPassword(const WinUser& u, const std::string& password, std::string* error);
-
-// Segredos salvos (cifrados) de um usuário.
+// PIN salvo (cifrado) de um usuário.
 const UserSecrets* SecretsFor(const Config& cfg, const std::string& sid);
 
-// Grava/apaga senha ou PIN de um usuário no config.json. kind = "password" ou "pin".
-bool SaveUserSecret(const WinUser& u, const std::string& kind, const std::string& value, std::string* error);
-bool ClearUserSecret(const std::string& sid, const std::string& kind, std::string* error);
+// Grava/apaga o PIN de um usuário no config.json.
+bool SaveUserPin(const WinUser& u, const std::string& pin, std::string* error);
+bool ClearUserPin(const std::string& sid, std::string* error);
 
-// Texto para um código de erro de login do Windows (NTSTATUS).
-std::string LogonStatusText(long status, long substatus);
+// Apaga senhas salvas por versões anteriores (o login agora é só por PIN).
+void PurgeSavedPasswords();
 
 }  // namespace rc

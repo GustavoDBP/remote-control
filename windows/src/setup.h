@@ -15,8 +15,9 @@ bool InstallAll(std::string* error);
 bool UninstallAll(std::string* error);
 bool IsServiceInstalled();
 
-bool SavePin(const std::string& pin, std::string* error);
-bool PinConfigured();
+// Remove o módulo da tela de login que as versões 1.2.8 e 1.2.9 instalavam.
+void RemoveLegacyLogonModule();
+
 bool RegenerateKey(std::string* error);
 
 // Texto do QR code que o app do celular lê.

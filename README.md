@@ -1,6 +1,6 @@
 # Remote Control
 
-Controle o PC com Windows pelo celular Android: fazer login com qualquer usuário do PC (confirmando com a digital do celular), bloquear, desligar, reiniciar, suspender, abrir e fechar programas, ver quem está logado e acompanhar processos.
+Controle o PC com Windows pelo celular Android: fazer login com o PIN de qualquer usuário do PC, bloquear, desligar, reiniciar, suspender, abrir e fechar programas, ver quem está logado e acompanhar processos.
 
 Duas partes:
 
@@ -13,8 +13,7 @@ Duas partes:
 
 ```
 Celular ──HTTP + assinatura HMAC──► RemoteControl.exe (serviço, conta SYSTEM)
-                                        ├─ "fazer login": entrega usuário e senha ao módulo da tela de login
-                                        │                  (ou digita o PIN, se só o PIN estiver salvo)
+                                        ├─ "fazer login": escolhe o usuário na tela de bloqueio e digita o PIN
                                         ├─ "bloquear":    abre um auxiliar como você e chama LockWorkStation
                                         ├─ "abre o claude": abre o programa como você (sem admin)
                                         └─ desligar, reiniciar, suspender, status, processos, eventos
@@ -22,20 +21,17 @@ Celular ──HTTP + assinatura HMAC──► RemoteControl.exe (serviço, conta
 
 **Por que serviço?** Só um serviço roda antes do login e consegue mexer na tela de bloqueio.
 
-**Como o login funciona.** Há dois jeitos, e cada usuário do PC pode ter um ou os dois:
+**Como o login funciona.** O serviço abre um auxiliar na tela de bloqueio. O auxiliar lê a tela com UI Automation (a mesma interface que leitores de tela usam) e:
+1. Clica no usuário escolhido, se houver mais de um na tela.
+2. Se a tela estiver pedindo a digital ou o rosto, clica em **Opções de entrada** e depois em **PIN**.
+3. Digita o PIN com `SendInput` e aperta Enter se precisar.
 
-| Jeito | Como funciona | Quando usar |
-|---|---|---|
-| **Senha** (recomendado) | O programa instala um *credential provider*: um módulo (`RemoteControlCP.dll`) que a tela de login do Windows carrega. Ele fica invisível. Quando o celular pede, o serviço passa usuário e senha para ele por um canal que só o sistema abre, e o Windows entra sozinho. | Entra como **qualquer** usuário, mesmo com outra pessoa na tela (troca de usuário). |
-| **PIN** | O serviço abre um auxiliar na tela de bloqueio e digita o PIN com `SendInput`. | Só entra como quem já aparece na tela de bloqueio. **Não funciona** se o PC usa digital ou rosto do Windows Hello: a tela abre pedindo isso e não mostra a caixa do PIN. |
+Ele nunca clica em "Esqueci meu PIN". Se outra pessoa estiver usando o PC, o serviço bloqueia a sessão dela antes e depois entra com o usuário pedido.
 
-O Windows não deixa programas usarem o PIN do Windows Hello nem a digital do PC por fora (eles ficam presos ao chip de segurança do PC). Por isso o jeito "Senha" usa a senha da conta. Para uma conta Microsoft, é a senha do e-mail.
-
-**Digital do celular.** Para desbloquear o PC com a digital do celular, salve a **senha** do usuário. Antes de qualquer login, o app pede a digital (ou o rosto, ou o bloqueio do celular). Só depois manda o pedido ao PC. Dá para desligar em Configurações do app.
+O Windows não deixa programas usarem a digital do PC por fora: ela fica presa ao chip de segurança. Por isso o celular entra com o PIN.
 
 **Segurança**
-- Senhas e PINs ficam no PC, cifrados com DPAPI, numa pasta que só administradores leem (`C:\ProgramData\RemoteControl`). O celular nunca envia nem guarda senha.
-- A senha só sai do serviço pelo canal da tela de login, que só a conta SYSTEM abre. O módulo esquece o pedido em 1 minuto se ninguém usar.
+- Os PINs ficam no PC, cifrados com DPAPI, numa pasta que só administradores leem (`C:\ProgramData\RemoteControl`). O celular nunca envia nem guarda o PIN.
 - Cada pedido do celular vai assinado com HMAC-SHA256 usando a chave de pareamento. A chave não trafega. Pedidos repetidos e com horário errado são recusados. 10 assinaturas erradas em 1 minuto bloqueiam o IP por 5 minutos.
 - O auxiliar só digita se a tela de bloqueio estiver na frente. O PIN nunca cai num programa aberto.
 - O tráfego não é cifrado (HTTP). Quem estiver na sua rede vê a lista de processos, mas não consegue mandar comandos. Para usar fora de casa, use [Tailscale](https://tailscale.com) em vez de abrir porta no roteador.
@@ -45,7 +41,7 @@ O Windows não deixa programas usarem o PIN do Windows Hello nem a digital do PC
 1. Baixe o `RemoteControl.exe` (veja [Compilar](#compilar)).
 2. Abra com dois cliques. O Windows pede permissão de administrador.
 3. Na aba **Conexão**, clique em **Instalar**. O programa vai para `C:\Program Files\RemoteControl`, vira um serviço que inicia com o Windows, libera a porta no firewall e ganha um atalho no menu Iniciar.
-4. Na aba **Usuários**, escolha quem vai entrar pelo celular e clique em **Salvar senha…** (ou **Salvar PIN…**). A senha é conferida com o Windows antes de salvar.
+4. Na aba **Usuários**, escolha quem vai entrar pelo celular e clique em **Salvar PIN…**. É o mesmo PIN que você usa na tela de bloqueio.
 5. No celular, abra o app, toque em **Ler QR code do PC** e aponte para o código da aba **Conexão**.
 
 Se aparecer o aviso de rede **Pública**, clique em **Tornar a rede privada**. Senão o firewall bloqueia o celular.
@@ -57,7 +53,7 @@ Para abrir a configuração de novo: menu Iniciar › **Remote Control**.
 | Aba | Para que serve |
 |---|---|
 | Conexão | Instalar ou remover o serviço, QR code para o celular, endereço, porta e chave |
-| Usuários | As contas do PC. Salve a senha e/ou o PIN de cada uma |
+| Usuários | As contas do PC. Salve o PIN de cada uma |
 | Apps | Apps que o celular abre e fecha. Dá para escolher um `.exe` ou qualquer app do menu Iniciar |
 | Processos | Programas acompanhados (memória, CPU, aviso quando abrem e fecham) |
 | Log | O que o serviço registrou, para achar problemas |
@@ -109,17 +105,11 @@ Se o Claude não abrir pelo caminho padrão, edite o app na aba **Apps** e use *
 | `press_enter` | `auto` | `auto` aperta Enter só se o PIN não entrar sozinho. `never` nunca aperta. |
 | `wake_key` | `space` | Tecla que tira a imagem da tela de bloqueio: `space`, `ctrl`, `enter`, `esc` ou `none`. |
 
-Esses ajustes valem para o login por PIN (digitado). O login por senha não usa nenhum deles.
+### Se o login não entrar
 
-| Opção | Padrão | Para que serve |
-|---|---|---|
-| `credential_provider` | `true` | Liga o módulo da tela de login. `false` remove o módulo na próxima vez que o serviço iniciar (aí só o PIN funciona). |
+Quando o auxiliar não acha o usuário ou a caixa do PIN, ele salva o que viu na tela em `C:\ProgramData\RemoteControl\logon-screen.txt`. Esse arquivo lista os botões e campos da tela de bloqueio (sem o PIN). Mande ele para ajustar o programa ao seu PC.
 
-### Se a tela de login der problema
-
-O módulo só aparece quando o celular pede um login, então ele não deve atrapalhar. Se mesmo assim a tela de login travar:
-1. Entre no **Modo de segurança** (segure Shift e clique em Reiniciar › Solução de problemas › Configurações de inicialização).
-2. Abra o Remote Control e clique em **Remover**. Ou apague a chave `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{5A40DCDC-A980-46CA-89FF-CBA0295869E5}` no Editor do Registro.
+As versões 1.2.8 e 1.2.9 instalavam um módulo de login por senha (`RemoteControlCP.dll`). A versão nova remove o módulo e apaga as senhas salvas sozinha, na primeira vez que o serviço inicia.
 
 ## Comandos de texto e voz
 
@@ -141,7 +131,6 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 
 - **Início:** online/offline, usuário e se a tela está bloqueada, CPU, RAM, tempo ligado, botões de ação, apps e processos acompanhados.
 - **Usuários:** com mais de uma conta no PC, aparece a lista com quem está na tela, quem tem sessão aberta e o botão **Entrar** de cada um. O botão **Fazer login** também pergunta qual usuário.
-- **Digital:** o app confirma com a digital antes de entrar no PC. Desligue em Configurações › Segurança se quiser.
 - **Processos:** todos os processos, com busca e ordem por memória ou CPU. Toque para encerrar.
 - **Eventos:** logins, bloqueios, comandos recebidos, apps que abriram ou fecharam.
 - **Ligar o PC:** quando o PC está offline aparece o botão de Wake-on-LAN. O app aprende o MAC na primeira conexão. Precisa estar ativado na BIOS e na placa de rede.
@@ -213,14 +202,12 @@ assinatura = hex(HMAC-SHA256(chave sem traços e em maiúsculas,
 | `GET /api/status` | Nome, Windows, tempo ligado, CPU, RAM, usuário e estado da tela, sessões, rede, apps, processos acompanhados |
 | `GET /api/processes` | Todos os processos (PID, memória, CPU, sessão) |
 | `GET /api/events` | Últimos eventos |
-| `POST /api/action` | `{"action": "unlock\|lock\|shutdown\|restart\|sleep\|hibernate\|cancel_shutdown\|open_app\|close_app\|kill_process\|status\|update_pc\|check_update", "target": "...", "force": false}`. Em `unlock`, `target` é o SID ou o nome do usuário e `method` pode ser `password` ou `pin`. |
+| `POST /api/action` | `{"action": "unlock\|lock\|shutdown\|restart\|sleep\|hibernate\|cancel_shutdown\|open_app\|close_app\|kill_process\|status\|update_pc\|check_update", "target": "...", "force": false}`. Em `unlock`, `target` é o SID ou o nome do usuário (vazio = quem está na tela de bloqueio). |
 | `POST /api/command` | `{"text": "abre o claude"}` |
 
 ## Limitações conhecidas
 
 - Desbloquear só funciona com o serviço instalado (conta SYSTEM).
-- Depois de instalar ou atualizar, a tela de login carrega o módulo novo na próxima vez que aparecer. Se o primeiro login por senha não responder, bloqueie e desbloqueie uma vez pelo teclado.
-- Contas sem senha não entram pelo módulo (o Windows proíbe). Se a opção "permitir apenas o Windows Hello" estiver ligada em Configurações › Contas › Opções de entrada, desligue para o login por senha funcionar.
-- A digital do PC e o PIN do Windows Hello não podem ser usados por fora. O celular usa a senha da conta.
+- A digital e o rosto do Windows Hello não podem ser usados por fora. O celular sempre entra com o PIN.
 - Se o PC estiver dormindo ou desligado, só o Wake-on-LAN acorda. O resto precisa do PC ligado.
-- No login por PIN, se a tela mostrar outra opção (rosto, senha, outro usuário), o PIN pode cair no lugar errado. O login por senha não tem esse problema.
+- A troca para o PIN depende dos nomes dos botões da tela de bloqueio (em português, inglês ou espanhol). Em outro idioma, ou se o Windows mudar a tela, ela pode falhar. Veja [Se o login não entrar](#se-o-login-não-entrar).

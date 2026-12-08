@@ -16,12 +16,6 @@ if(NOT WIN32)
   message(FATAL_ERROR "Este programa é só para Windows (use MSVC ou MinGW).")
 endif()
 
-# Módulo da tela de login (credential provider). Vai dentro do .exe e é extraído na instalação.
-add_library(RemoteControlCP SHARED cp/provider.cpp cp/provider.def)
-set_target_properties(RemoteControlCP PROPERTIES PREFIX "")
-target_compile_definitions(RemoteControlCP PRIVATE UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(RemoteControlCP PRIVATE secur32 advapi32 ole32 uuid)
-
 # Um único .exe: janela de configuração, serviço e auxiliares.
 add_executable(RemoteControl WIN32
   src/main.cpp
@@ -39,17 +33,11 @@ add_executable(RemoteControl WIN32
   src/sysinfo.cpp
   src/updater.cpp
   src/users.cpp
-  src/logonbridge.cpp
+  src/logonscreen.cpp
   src/util.cpp
   src/resources.rc
   third_party/qrcodegen.cpp
 )
-
-# Recurso 300 = RemoteControlCP.dll.
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpdll_$<CONFIG>.rc"
-     CONTENT "300 RCDATA \"$<TARGET_FILE:RemoteControlCP>\"\n")
-target_sources(RemoteControl PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cpdll_$<CONFIG>.rc")
-add_dependencies(RemoteControl RemoteControlCP)
 
 target_include_directories(RemoteControl PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src)
 
@@ -68,11 +56,8 @@ if(MSVC)
   # O manifesto vem do resources.rc.
   target_link_options(RemoteControl PRIVATE /MANIFEST:NO)
   # Executável sem dependência das DLLs do Visual C++.
-  set_property(TARGET RemoteControl RemoteControlCP PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_compile_options(RemoteControlCP PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET RemoteControl PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 else()
-  target_compile_options(RemoteControlCP PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type)
-  target_link_options(RemoteControlCP PRIVATE -static -static-libgcc -static-libstdc++)
   target_compile_options(RemoteControl PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type)
   target_link_options(RemoteControl PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

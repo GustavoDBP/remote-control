@@ -207,94 +207,48 @@ std::string LockScreenUserSid() {
   return {};
 }
 
-bool UsesWindowsHelloBiometrics(const std::string& sid) {
-  if (sid.empty()) return false;
-  std::wstring path = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WinBio\\AccountInfo\\" + Wide(sid);
-  DWORD factors = 0, size = sizeof(factors);
-  LONG r = RegGetValueW(HKEY_LOCAL_MACHINE, path.c_str(), L"EnrolledFactors", RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY,
-                        nullptr, &factors, &size);
-  return r == ERROR_SUCCESS && factors != 0;
-}
-
-bool VerifyWindowsPassword(const WinUser& u, const std::string& password, std::string* error) {
-  std::wstring pw = Wide(password);
-  HANDLE tok = nullptr;
-  BOOL ok = LogonUserW(Wide(u.logonUser).c_str(), Wide(u.logonDomain).c_str(), pw.c_str(),
-                       LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &tok);
-  DWORD err = ok ? 0 : GetLastError();
-  if (!ok && u.kind == "microsoft" && err == ERROR_LOGON_FAILURE) {
-    // Algumas instalações só aceitam o nome local junto com a senha da conta Microsoft.
-    ok = LogonUserW(Wide(u.name).c_str(), L".", pw.c_str(), LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT,
-                    &tok);
-    if (!ok) err = GetLastError();
-  }
-  SecureZeroMemory(pw.data(), pw.size() * sizeof(wchar_t));
-  if (ok) {
-    CloseHandle(tok);
-    return true;
-  }
-  if (error) {
-    switch (err) {
-      case ERROR_LOGON_FAILURE: *error = "senha incorreta"; break;
-      case ERROR_ACCOUNT_RESTRICTION:
-        *error = "o Windows não aceita esta conta assim (conta sem senha não pode entrar por aqui)";
-        break;
-      case ERROR_ACCOUNT_LOCKED_OUT: *error = "a conta está bloqueada por muitas tentativas"; break;
-      case ERROR_PASSWORD_EXPIRED:
-      case ERROR_PASSWORD_MUST_CHANGE: *error = "a senha expirou; troque no Windows primeiro"; break;
-      default: *error = WinErrorText(err);
-    }
-  }
-  return false;
-}
-
 const UserSecrets* SecretsFor(const Config& cfg, const std::string& sid) {
   auto it = cfg.users.find(sid);
   return it == cfg.users.end() ? nullptr : &it->second;
 }
 
-bool SaveUserSecret(const WinUser& u, const std::string& kind, const std::string& value, std::string* error) {
-  if (value.empty()) {
-    if (error) *error = "vazio";
+bool SaveUserPin(const WinUser& u, const std::string& pin, std::string* error) {
+  if (pin.empty()) {
+    if (error) *error = "PIN vazio";
     return false;
   }
   std::string prot;
-  if (!ProtectSecret(value, &prot, error)) return false;
+  if (!ProtectSecret(pin, &prot, error)) return false;
   json j;
   if (!EnsureConfigFile(error) || !LoadConfigJson(&j, error)) return false;
   if (!j.contains("users") || !j["users"].is_object()) j["users"] = json::object();
   json& entry = j["users"][u.sid];
   if (!entry.is_object()) entry = json::object();
   entry["name"] = DisplayName(u);
-  entry[kind == "pin" ? "pin_protected" : "password_protected"] = prot;
+  entry["pin_protected"] = prot;
   return SaveConfigJson(j, error);
 }
 
-bool ClearUserSecret(const std::string& sid, const std::string& kind, std::string* error) {
+bool ClearUserPin(const std::string& sid, std::string* error) {
   json j;
   if (!LoadConfigJson(&j, error)) return false;
   if (!j.contains("users") || !j["users"].is_object() || !j["users"].contains(sid)) return true;
-  j["users"][sid].erase(kind == "pin" ? "pin_protected" : "password_protected");
+  j["users"][sid].erase("pin_protected");
   return SaveConfigJson(j, error);
 }
 
-std::string LogonStatusText(long status, long substatus) {
-  switch ((unsigned long)status) {
-    case 0: return "ok";
-    case 0xC000006DUL:
-      if ((unsigned long)substatus == 0xC0000064UL) return "o Windows não achou o usuário";
-      return "senha incorreta (troque na janela do Remote Control, aba Usuários)";
-    case 0xC000006EUL: return "a conta tem uma restrição (conta sem senha não entra por aqui)";
-    case 0xC0000072UL: return "a conta está desativada";
-    case 0xC0000234UL: return "a conta está bloqueada por muitas tentativas";
-    case 0xC0000071UL:
-    case 0xC0000224UL: return "a senha expirou; troque no Windows primeiro";
-    case 0xC000015BUL: return "esta conta não tem permissão para entrar neste PC";
-    case 0xC00000DCUL: return "o Windows ainda não terminou de iniciar o login";
+void PurgeSavedPasswords() {
+  json j;
+  std::string err;
+  if (!LoadConfigJson(&j, &err)) return;
+  bool changed = j.erase("credential_provider") > 0;
+  if (j.contains("users") && j["users"].is_object()) {
+    for (auto& [sid, entry] : j["users"].items()) {
+      (void)sid;
+      if (entry.is_object() && entry.erase("password_protected") > 0) changed = true;
+    }
   }
-  char buf[64];
-  snprintf(buf, sizeof(buf), "o Windows recusou (0x%08lX)", (unsigned long)status);
-  return buf;
+  if (changed) SaveConfigJson(j, &err);
 }
 
 }  // namespace rc

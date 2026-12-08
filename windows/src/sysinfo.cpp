@@ -18,7 +18,6 @@
 #include "session.h"
 #include "updater.h"
 #include "users.h"
-#include "logonbridge.h"
 #include "util.h"
 #include "version.h"
 
@@ -278,17 +277,12 @@ json StatusJson(const Config& cfg) {
 
   // Usuários que podem entrar, e como cada um pode entrar pelo celular.
   std::string lockSid = LockScreenUserSid();
-  bool module = cfg.credential_provider && CredentialProviderRegistered();
   json users = json::array();
   for (const auto& u : ListWindowsUsers()) {
     const UserSecrets* sec = SecretsFor(cfg, u.sid);
-    bool hasPassword = sec && !sec->password_protected.empty();
     bool hasPin = (sec && !sec->pin_protected.empty()) || (u.sid == lockSid && !cfg.pin_protected.empty());
-    bool helloBio = UsesWindowsHelloBiometrics(u.sid);
     json methods = json::array();
-    if (hasPassword && cfg.credential_provider) methods.push_back("password");
-    // Com digital/rosto no Windows, a tela não mostra a caixa do PIN: digitar não adianta.
-    if (hasPin && u.sid == lockSid && !helloBio) methods.push_back("pin");
+    if (hasPin) methods.push_back("pin");
     users.push_back({{"sid", u.sid},
                      {"name", u.name},
                      {"display_name", DisplayName(u)},
@@ -297,13 +291,10 @@ json StatusJson(const Config& cfg) {
                      {"locked", u.locked},
                      {"on_screen", u.onScreen},
                      {"lock_screen", u.sid == lockSid},
-                     {"has_password", hasPassword},
                      {"has_pin", hasPin},
-                     {"windows_hello_biometrics", helloBio},
                      {"methods", methods}});
   }
   j["users"] = users;
-  j["logon_module"] = module;
 
   json net = json::array();
   for (const auto& n : NetworkInterfaces()) {

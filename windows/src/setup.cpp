@@ -10,7 +10,6 @@
 
 #include "config.h"
 #include "crypto.h"
-#include "logonbridge.h"
 #include "service.h"
 #include "session.h"
 #include "sysinfo.h"
@@ -143,11 +142,7 @@ bool InstallAll(std::string* error) {
   LoadConfigJson(&j, error);
   ConfigureFirewall(dest, ParseConfig(j).port);
   CreateShortcut(dest, StartMenuShortcut());
-  std::string cpErr;
-  if (ParseConfig(j).credential_provider && !InstallCredentialProvider(dir, &cpErr)) {
-    if (error) *error = "módulo da tela de login: " + cpErr;
-    return false;
-  }
+  RemoveLegacyLogonModule();
   return InstallService(dest, error);
 }
 
@@ -155,29 +150,21 @@ bool UninstallAll(std::string* error) {
   if (!UninstallService(error)) return false;
   RunHidden(std::wstring(L"netsh advfirewall firewall delete rule name=\"") + RC_FIREWALL_RULE + L"\"");
   DeleteFileW(StartMenuShortcut().c_str());
-  UninstallCredentialProvider(InstallDir(), nullptr);
+  RemoveLegacyLogonModule();
   return true;
 }
 
-bool SavePin(const std::string& pin, std::string* error) {
-  if (pin.empty()) {
-    if (error) *error = "PIN vazio";
-    return false;
+void RemoveLegacyLogonModule() {
+  // {5A40DCDC-...}: módulo da tela de login das versões 1.2.8 e 1.2.9.
+  const wchar_t* clsid = L"{5A40DCDC-A980-46CA-89FF-CBA0295869E5}";
+  RegDeleteTreeW(HKEY_LOCAL_MACHINE,
+                 (std::wstring(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\Credential Providers\\") + clsid).c_str());
+  RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + clsid).c_str());
+  std::wstring dll = InstallDir() + L"\\RemoteControlCP.dll";
+  if (GetFileAttributesW(dll.c_str()) != INVALID_FILE_ATTRIBUTES && !DeleteFileW(dll.c_str())) {
+    // A tela de login ainda está com ela aberta: some no próximo reinício.
+    MoveFileExW(dll.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
   }
-  if (!EnsureConfigFile(error)) return false;
-  std::string protectedPin;
-  if (!ProtectSecret(pin, &protectedPin, error)) return false;
-  json j;
-  if (!LoadConfigJson(&j, error)) return false;
-  j["pin_protected"] = protectedPin;
-  return SaveConfigJson(j, error);
-}
-
-bool PinConfigured() {
-  json j;
-  std::string err;
-  if (!LoadConfigJson(&j, &err)) return false;
-  return !ParseConfig(j).pin_protected.empty();
 }
 
 bool RegenerateKey(std::string* error) {

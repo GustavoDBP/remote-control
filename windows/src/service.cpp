@@ -8,7 +8,8 @@
 #include "config.h"
 #include "events.h"
 #include "log.h"
-#include "logonbridge.h"
+#include "setup.h"
+#include "users.h"
 #include "server.h"
 #include "session.h"
 #include "sysinfo.h"
@@ -79,17 +80,10 @@ int RunServer(HANDLE stopEvent, bool service) {
     return 2;
   }
   StartMonitor(&store);
-  StartLogonBridge();
   if (service) {
-    // Mantém o módulo da tela de login igual ao deste .exe (importante depois de atualizar).
-    std::wstring dir = SelfPath();
-    dir = dir.substr(0, dir.find_last_of(L"\\/"));
-    std::string cpErr;
-    if (store.Get().credential_provider) {
-      if (!InstallCredentialProvider(dir, &cpErr)) Log("Módulo da tela de login: " + cpErr);
-    } else if (CredentialProviderRegistered()) {
-      UninstallCredentialProvider(dir, &cpErr);
-    }
+    // O login agora é só por PIN: tira o módulo da tela de login e as senhas das versões anteriores.
+    RemoveLegacyLogonModule();
+    PurgeSavedPasswords();
   }
   CleanupUpdateFiles();
   StartUpdateChecker(&store);
@@ -98,7 +92,6 @@ int RunServer(HANDLE stopEvent, bool service) {
   WaitForSingleObject(stopEvent, INFINITE);
   AddEvent("service", "Remote Control parando");
   StopUpdateChecker();
-  StopLogonBridge();
   StopMonitor();
   server.Stop();
   return 0;

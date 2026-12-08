@@ -1,0 +1,342 @@
+package com.remotecontrol.app.ui
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Power
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.remotecontrol.app.data.AppInfo
+import com.remotecontrol.app.data.Status
+import com.remotecontrol.app.data.TrackedProcess
+
+@Composable
+fun HomeScreen(state: UiState, vm: MainViewModel) {
+    var confirm by remember { mutableStateOf<Confirmation?>(null) }
+    val busy = state.busy != null
+
+    LazyColumn(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { StatusCard(state, onWake = vm::wakeOnLan) }
+        item { CommandCard(enabled = !busy && state.online == true, onSend = vm::sendCommand) }
+        item {
+            ActionsCard(
+                enabled = !busy && state.online == true,
+                state = state.status?.console?.state,
+                onAction = { action, label -> vm.runAction(action, label) },
+                onConfirm = { confirm = it },
+            )
+        }
+        val status = state.status
+        if (status != null && status.apps.isNotEmpty()) {
+            item {
+                AppsCard(status.apps, enabled = !busy && state.online == true,
+                    onOpen = { vm.runAction("open_app", "Abrindo ${it.name}", it.id) },
+                    onClose = { app ->
+                        confirm = Confirmation(
+                            "Fechar ${app.name}?",
+                            "O programa será encerrado à força. O que não foi salvo se perde.",
+                            "Fechar",
+                        ) { vm.runAction("close_app", "Fechando ${app.name}", app.id) }
+                    })
+            }
+        }
+        if (status != null && status.tracked.isNotEmpty()) {
+            item { TrackedCard(status.tracked) }
+        }
+    }
+    confirm?.let { ConfirmDialog(it) { confirm = null } }
+}
+
+@Composable
+private fun Dot(color: Color) {
+    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+}
+
+@Composable
+private fun StatusCard(state: UiState, onWake: () -> Unit) {
+    val s: Status? = state.status
+    SectionCard(title = s?.hostname ?: state.settings.host) {
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val (color, text) = when (state.online) {
+                true -> OnlineGreen to "Online"
+                false -> OfflineRed to "Offline"
+                null -> Color.Gray to "Conectando…"
+            }
+            Dot(color)
+            Spacer(Modifier.width(8.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+            if (s != null && state.online == true) {
+                Spacer(Modifier.width(8.dp))
+                Text("• ligado há ${formatUptime(s.uptimeSeconds)}", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (state.online == false) {
+            state.error?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onWake) {
+                Icon(Icons.Filled.Power, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Ligar o PC (Wake-on-LAN)")
+            }
+        } else if (state.online == null && state.error != null) {
+            Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        if (s == null) return@SectionCard
+
+        Spacer(Modifier.height(12.dp))
+        val c = s.console
+        val (icon, color, line) = when (c.state) {
+            "unlocked" -> Triple(Icons.Filled.LockOpen, OnlineGreen, "${c.user} • desbloqueado")
+            "locked" -> Triple(Icons.Filled.Lock, LockedAmber, "${c.user} • tela bloqueada")
+            "logon_screen" -> Triple(Icons.Filled.Lock, LockedAmber, "Ninguém logado (tela de login)")
+            else -> Triple(Icons.Filled.Lock, Color.Gray, c.user.ifBlank { "Estado desconhecido" })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = color)
+            Spacer(Modifier.width(8.dp))
+            Text(line, style = MaterialTheme.typography.titleSmall)
+        }
+        if (!s.pinConfigured) {
+            Text(
+                "PIN não configurado no PC: rode \"rcservice set-pin\".",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Meter("CPU", ((s.cpuPercent ?: 0.0) / 100).toFloat(), formatPercent(s.cpuPercent))
+        Spacer(Modifier.height(8.dp))
+        Meter("RAM", s.memPercent / 100f, "${formatMb(s.memUsedMb)} de ${formatMb(s.memTotalMb)}")
+        Spacer(Modifier.height(8.dp))
+        Text(s.os, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Meter(label: String, fraction: Float, text: String) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { fraction.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun CommandCard(enabled: Boolean, onSend: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (res.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) {
+            text = spoken
+            onSend(spoken)
+        }
+    }
+    val send = {
+        if (text.isNotBlank()) {
+            onSend(text.trim())
+            text = ""
+        }
+    }
+    SectionCard(title = "Comando") {
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("ex.: abre o claude") },
+                singleLine = true,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+            )
+            IconButton(enabled = enabled, onClick = {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Diga um comando")
+                try {
+                    speech.launch(intent)
+                } catch (e: ActivityNotFoundException) {
+                    android.widget.Toast.makeText(context, "Reconhecimento de voz indisponível", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }) { Icon(Icons.Filled.Mic, "Falar") }
+            IconButton(enabled = enabled && text.isNotBlank(), onClick = { send() }) {
+                Icon(Icons.AutoMirrored.Filled.Send, "Enviar")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    label: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val content: @Composable () -> Unit = {
+        Icon(icon, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (primary) {
+        Button(onClick = onClick, enabled = enabled, modifier = modifier) { content() }
+    } else {
+        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = modifier) { content() }
+    }
+}
+
+@Composable
+private fun ActionsCard(
+    enabled: Boolean,
+    state: String?,
+    onAction: (String, String) -> Unit,
+    onConfirm: (Confirmation) -> Unit,
+) {
+    SectionCard(title = "Ações") {
+        Spacer(Modifier.height(8.dp))
+        val m = Modifier
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Fazer login", Icons.Filled.LockOpen, enabled, m.weight(1f), primary = state != "unlocked") {
+                onAction("unlock", "Fazendo login")
+            }
+            ActionButton("Bloquear", Icons.Filled.Lock, enabled, m.weight(1f)) {
+                onAction("lock", "Bloqueando")
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Suspender", Icons.Filled.Bedtime, enabled, m.weight(1f)) {
+                onConfirm(Confirmation("Suspender o PC?", "O PC vai dormir. Para acordar, use Wake-on-LAN ou o teclado.", "Suspender") {
+                    onAction("sleep", "Suspendendo")
+                })
+            }
+            ActionButton("Reiniciar", Icons.Filled.RestartAlt, enabled, m.weight(1f)) {
+                onConfirm(Confirmation("Reiniciar o PC?", "Programas abertos serão fechados.", "Reiniciar") {
+                    onAction("restart", "Reiniciando")
+                })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Desligar", Icons.Filled.PowerSettingsNew, enabled, m.weight(1f)) {
+                onConfirm(Confirmation("Desligar o PC?", "Programas abertos serão fechados.", "Desligar") {
+                    onAction("shutdown", "Desligando")
+                })
+            }
+            ActionButton("Cancelar", Icons.Filled.Cancel, enabled, m.weight(1f)) {
+                onAction("cancel_shutdown", "Cancelando desligamento")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsCard(apps: List<AppInfo>, enabled: Boolean, onOpen: (AppInfo) -> Unit, onClose: (AppInfo) -> Unit) {
+    SectionCard(title = "Apps") {
+        apps.forEachIndexed { i, app ->
+            if (i > 0) HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Dot(if (app.running) OnlineGreen else Color.Gray)
+                Spacer(Modifier.width(10.dp))
+                Text(app.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (app.running && app.canClose) {
+                    OutlinedButton(onClick = { onClose(app) }, enabled = enabled) { Text("Fechar") }
+                    Spacer(Modifier.width(8.dp))
+                }
+                FilledTonalButton(onClick = { onOpen(app) }, enabled = enabled) { Text("Abrir") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackedCard(tracked: List<TrackedProcess>) {
+    SectionCard(title = "Processos acompanhados") {
+        tracked.forEachIndexed { i, t ->
+            if (i > 0) HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Dot(if (t.running) OnlineGreen else Color.Gray)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.name, style = MaterialTheme.typography.bodyLarge)
+                    val detail = if (t.running) {
+                        listOf(
+                            "${t.count} proc.",
+                            formatMb(t.memoryMb),
+                            "CPU ${formatPercent(t.cpuPercent)}",
+                            formatSince(t.startedAt),
+                        ).filter { it.isNotBlank() }.joinToString(" • ")
+                    } else {
+                        "fechado"
+                    }
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}

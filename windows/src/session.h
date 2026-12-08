@@ -32,8 +32,9 @@ LaunchResult RunSelfAsSystem(DWORD session, const std::wstring& args, const std:
 
 // Abre um programa como o usuário logado na sessão (sem privilégios elevados).
 // path aceita variáveis de ambiente do usuário, como %LOCALAPPDATA%.
+// hidden = true: sem janela de console (para o auxiliar interno).
 LaunchResult RunAsUser(DWORD session, const std::wstring& path, const std::wstring& args, bool wait,
-                       DWORD timeoutMs);
+                       DWORD timeoutMs, bool hidden = false);
 
 bool EnablePrivilege(const wchar_t* name);
 

@@ -232,7 +232,7 @@ LaunchResult RunSelfAsSystem(DWORD session, const std::wstring& args, const std:
 }
 
 LaunchResult RunAsUser(DWORD session, const std::wstring& path, const std::wstring& args, bool wait,
-                       DWORD timeoutMs) {
+                       DWORD timeoutMs, bool hidden) {
   LaunchResult r;
   Handle userTok, primary;
   bool asService = WTSQueryUserToken(session, &userTok.h) != FALSE;
@@ -281,18 +281,19 @@ LaunchResult RunAsUser(DWORD session, const std::wstring& path, const std::wstri
   si.wShowWindow = SW_SHOWNORMAL;
   PROCESS_INFORMATION pi{};
 
+  DWORD consoleFlag = hidden ? CREATE_NO_WINDOW : CREATE_NEW_CONSOLE;
   BOOL created;
   if (asService) {
     LPVOID env = nullptr;
     CreateEnvironmentBlock(&env, primary.h, FALSE);
     created = CreateProcessAsUserW(primary.h, nullptr, cmd.data(), nullptr, nullptr, FALSE,
-                                   CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_CONSOLE, env,
+                                   CREATE_UNICODE_ENVIRONMENT | consoleFlag, env,
                                    workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
     DWORD err = GetLastError();
     if (env) DestroyEnvironmentBlock(env);
     SetLastError(err);
   } else {
-    created = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr,
+    created = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, consoleFlag, nullptr,
                              workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
   }
   if (!created) {

@@ -78,7 +78,7 @@ json Lock() {
   std::string state = ConsoleState(&user, nullptr, &session);
   if (state == "locked") return Ok("O PC já está bloqueado.");
   if (state == "logon_screen") return Ok("Ninguém está logado; o PC já está na tela de login.");
-  LaunchResult r = RunAsUser(session, SelfPath(), L"--lock", true, 10000);
+  LaunchResult r = RunAsUser(session, SelfPath(), L"--lock", true, 10000, /*hidden=*/true);
   if (!r.ok) return Fail("Não consegui bloquear: " + r.error);
   if (r.exitCode != 0) return Fail("O Windows recusou o bloqueio.");
   return Ok("PC bloqueado.");

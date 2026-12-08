@@ -23,6 +23,7 @@ add_executable(RemoteControl WIN32
   src/config.cpp
   src/crypto.cpp
   src/events.cpp
+  src/gpu.cpp
   src/gui.cpp
   src/helpers.cpp
   src/log.cpp
@@ -53,7 +54,7 @@ target_compile_definitions(RemoteControl PRIVATE
 target_link_libraries(RemoteControl PRIVATE
   ws2_32 wtsapi32 userenv advapi32 bcrypt crypt32 iphlpapi powrprof psapi
   shell32 ole32 oleaut32 comctl32 comdlg32 uuid winhttp netapi32
-  mfplat mfuuid
+  mfplat mfuuid pdh dxgi
 )
 
 if(MSVC)

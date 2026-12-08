@@ -142,7 +142,7 @@ async function main() {
   t = Date.now();
   const st = await http('GET', '/api/status', true);
   const sj = JSON.parse(st.body);
-  console.log(`/api/status assinado: ${st.status} em ${Date.now() - t} ms -> hostname ${sj.hostname}`);
+  console.log(`/api/status assinado: ${st.status} em ${Date.now() - t} ms -> hostname ${sj.hostname}, CPU ${sj.cpu_percent}, GPUs ${JSON.stringify(sj.gpus)}`);
   if (st.status !== 200) throw new Error('status falhou: ' + st.body);
 
   const bad = await http('GET', '/api/status', false);

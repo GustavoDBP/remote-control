@@ -18,6 +18,7 @@
 #include "util.h"
 #include "version.h"
 #include "screen.h"
+#include "gpu.h"
 #include "stream.h"
 
 using namespace rc;
@@ -110,6 +111,7 @@ void Help() {
   Print("  RemoteControl run         roda numa janela de console, para testes");
   Print("  RemoteControl parse \"abre o claude\"   mostra como a frase seria entendida");
   Print("  RemoteControl stream-test [arquivo.h264] [segundos]   testa a captura e o vídeo H.264");
+  Print("  RemoteControl gpu         mostra o uso das placas de vídeo");
 }
 
 }  // namespace
@@ -158,6 +160,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   else if (cmd == "stream-test") {
     rc = RunStreamSelfTest(Wide(args.size() >= 2 ? args[1] : std::string("stream-test.h264")),
                            args.size() >= 3 ? std::atoi(args[2].c_str()) : 3);
+  }
+  else if (cmd == "gpu") {
+    SampleGpu();
+    Sleep(1000);
+    SampleGpu();
+    Print(GpuJson().dump(2));
+    rc = 0;
   }
   else if (cmd == "parse" && args.size() >= 2) {
     std::string text;

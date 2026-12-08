@@ -142,7 +142,7 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 
 ## App Android
 
-- **Início:** online/offline, usuário e se a tela está bloqueada, CPU, RAM, tempo ligado, botões de ação, apps e processos acompanhados.
+- **Início:** online/offline, usuário e se a tela está bloqueada, CPU, RAM, GPU (uso, memória de vídeo e temperatura, quando a placa informa), tempo ligado, botões de ação, apps e processos acompanhados.
 - **Usuários:** com mais de uma conta no PC, aparece a lista com quem está na tela, quem tem sessão aberta e o botão **Entrar** de cada um. O botão **Fazer login** também pergunta qual usuário.
 - **Tela do PC:** vídeo ao vivo (H.264, até 24 quadros por segundo) da tela do PC, inclusive a de bloqueio, com controle remoto:
   - **Mouse ligado no celular** (USB ou Bluetooth): mexe o cursor do PC, clica com os três botões e rola.
@@ -225,7 +225,7 @@ assinatura = hex(HMAC-SHA256(chave sem traços e em maiúsculas,
 | Rota | Retorna |
 |---|---|
 | `GET /api/ping` | Versão e hora do PC (sem autenticação) |
-| `GET /api/status` | Nome, Windows, tempo ligado, CPU, RAM, usuário e estado da tela, sessões, rede, apps, processos acompanhados |
+| `GET /api/status` | Nome, Windows, tempo ligado, CPU, RAM, GPUs, usuário e estado da tela, sessões, rede, apps, processos acompanhados |
 | `GET /api/processes` | Todos os processos (PID, memória, CPU, sessão) |
 | `GET /api/events` | Últimos eventos |
 | `POST /api/action` | `{"action": "unlock\|lock\|shutdown\|restart\|sleep\|hibernate\|cancel_shutdown\|open_app\|close_app\|kill_process\|status\|update_pc\|check_update", "target": "...", "force": false}`. Em `unlock`, `target` é o SID ou o nome do usuário (vazio = quem está na tela de bloqueio). |

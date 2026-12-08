@@ -1,5 +1,6 @@
 package com.remotecontrol.app.ui
 
+import kotlin.math.roundToInt
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -277,6 +278,17 @@ private fun StatusCard(state: UiState, onWake: () -> Unit) {
         Meter("CPU", ((s.cpuPercent ?: 0.0) / 100).toFloat(), formatPercent(s.cpuPercent))
         Spacer(Modifier.height(8.dp))
         Meter("RAM", s.memPercent / 100f, "${formatMb(s.memUsedMb)} de ${formatMb(s.memTotalMb)}")
+        for (g in s.gpus) {
+            Spacer(Modifier.height(8.dp))
+            val parts = buildList {
+                add(formatPercent(g.percent))
+                if (g.memUsedMb != null && g.memTotalMb > 0) {
+                    add("${formatMb(g.memUsedMb)} de ${formatMb(g.memTotalMb)}" + if (g.integrated) " (compartilhada)" else "")
+                }
+                g.temperatureC?.let { add("${it.roundToInt()} °C") }
+            }
+            Meter("GPU · ${g.name}", ((g.percent ?: 0.0) / 100).toFloat(), parts.joinToString(" · "))
+        }
         Spacer(Modifier.height(8.dp))
         Text(s.os, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -286,8 +298,14 @@ private fun StatusCard(state: UiState, onWake: () -> Unit) {
 private fun Meter(label: String, fraction: Float, text: String) {
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.bodySmall)
-            Text(text, style = MaterialTheme.typography.bodySmall)
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+            )
+            Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
         Spacer(Modifier.height(4.dp))
         LinearProgressIndicator(

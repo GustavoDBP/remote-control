@@ -78,6 +78,17 @@ data class Status(
     /** Versão nova do programa do PC, se o PC achou uma. */
     val pcUpdateAvailable: Boolean,
     val pcLatestVersion: String,
+    /** Placas de vídeo (dedicada primeiro). Vazio em PCs com versão antiga do programa. */
+    val gpus: List<GpuInfo> = emptyList(),
+)
+
+data class GpuInfo(
+    val name: String,
+    val integrated: Boolean,
+    val percent: Double?,
+    val memUsedMb: Double?,
+    val memTotalMb: Double,
+    val temperatureC: Double?,
 )
 
 data class ProcessInfo(
@@ -171,6 +182,16 @@ fun parseStatus(j: JSONObject): Status {
             )
         },
         pcUpdateAvailable = j.optJSONObject("update")?.optBoolean("available") ?: false,
+        gpus = j.optJSONArray("gpus").mapObjects {
+            GpuInfo(
+                name = it.optString("name", "GPU"),
+                integrated = it.optBoolean("integrated"),
+                percent = it.doubleOrNull("percent"),
+                memUsedMb = it.doubleOrNull("memory_used_mb"),
+                memTotalMb = it.optDouble("memory_total_mb", 0.0),
+                temperatureC = it.doubleOrNull("temperature_c"),
+            )
+        },
         pcLatestVersion = j.optJSONObject("update")?.optString("latest").orEmpty(),
     )
 }

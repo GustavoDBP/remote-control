@@ -1,4 +1,5 @@
 #include "sysinfo.h"
+#include "gpu.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -244,6 +245,7 @@ json StatusJson(const Config& cfg) {
   j["uptime_seconds"] = GetTickCount64() / 1000;
   double cpu = SystemCpuPercent();
   j["cpu_percent"] = cpu >= 0 ? json(cpu) : json(nullptr);
+  j["gpus"] = GpuJson();
 
   MEMORYSTATUSEX ms{};
   ms.dwLength = sizeof(ms);
@@ -350,6 +352,7 @@ void StartMonitor(ConfigStore* store) {
         kern0 = kern1;
         user0 = user1;
       }
+      SampleGpu();
 
       // Avisa quando um processo acompanhado abre ou fecha.
       Config cfg = store->Get();

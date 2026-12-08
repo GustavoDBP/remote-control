@@ -3,3 +3,4 @@ out/
 .vs/
 *.user
 .DS_Store
+relay/node_modules/

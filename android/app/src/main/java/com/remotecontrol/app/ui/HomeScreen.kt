@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -41,10 +42,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,17 +55,54 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import com.remotecontrol.app.data.AppInfo
+import com.remotecontrol.app.data.Biometric
+import com.remotecontrol.app.data.PcUser
 import com.remotecontrol.app.data.Status
 import com.remotecontrol.app.data.TrackedProcess
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel) {
     var confirm by remember { mutableStateOf<Confirmation?>(null) }
+    var pickUser by remember { mutableStateOf(false) }
     val busy = state.busy != null
+    val activity = LocalContext.current.findFragmentActivity()
+    val scope = rememberCoroutineScope()
+
+    // Pede a digital antes de qualquer login (se a opção estiver ligada).
+    val withBiometric: (String, () -> Unit) -> Unit = { subtitle, block ->
+        if (!state.settings.requireBiometric || activity == null) {
+            block()
+        } else {
+            scope.launch {
+                when (Biometric.confirm(activity, "Entrar no PC", subtitle)) {
+                    Biometric.Result.OK -> block()
+                    Biometric.Result.NOT_SET_UP -> {
+                        vm.notify("O celular não tem digital nem bloqueio de tela: entrando sem confirmar.")
+                        block()
+                    }
+                    Biometric.Result.CANCELED -> Unit
+                }
+            }
+        }
+    }
+    val loginAs: (PcUser?) -> Unit = { u ->
+        withBiometric(if (u != null) "Entrar como ${u.displayName}" else "Fazer login") { vm.unlock(u) }
+    }
+    val startLogin: () -> Unit = {
+        val usable = state.status?.users.orEmpty().filter { it.canLogin }
+        when {
+            usable.size > 1 -> pickUser = true
+            usable.size == 1 -> loginAs(usable[0])
+            else -> loginAs(null)
+        }
+    }
 
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -92,16 +132,24 @@ fun HomeScreen(state: UiState, vm: MainViewModel) {
                 }
             }
         }
-        item { CommandCard(enabled = !busy && state.online == true, onSend = vm::sendCommand) }
+        item {
+            CommandCard(enabled = !busy && state.online == true, onSend = { text ->
+                if (looksLikeLogin(text)) withBiometric("\"$text\"") { vm.sendCommand(text) } else vm.sendCommand(text)
+            })
+        }
         item {
             ActionsCard(
                 enabled = !busy && state.online == true,
                 state = state.status?.console?.state,
+                onLogin = startLogin,
                 onAction = { action, label -> vm.runAction(action, label) },
                 onConfirm = { confirm = it },
             )
         }
         val status = state.status
+        if (status != null && status.users.size > 1) {
+            item { UsersCard(status.users, enabled = !busy && state.online == true, onLogin = loginAs) }
+        }
         if (status != null && status.apps.isNotEmpty()) {
             item {
                 AppsCard(status.apps, enabled = !busy && state.online == true,
@@ -120,6 +168,85 @@ fun HomeScreen(state: UiState, vm: MainViewModel) {
         }
     }
     confirm?.let { ConfirmDialog(it) { confirm = null } }
+    if (pickUser) {
+        UserPicker(state.status?.users.orEmpty(), onDismiss = { pickUser = false }) {
+            pickUser = false
+            loginAs(it)
+        }
+    }
+}
+
+/** Mesmas palavras que o PC entende como "fazer login". */
+private fun looksLikeLogin(text: String): Boolean {
+    val t = java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+    val words = t.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+    return t.contains("fazer login") || words.any { w ->
+        listOf("desbloque", "destrav", "login", "logar", "loga", "entra", "unlock").any { w.startsWith(it) }
+    }
+}
+
+private fun android.content.Context.findFragmentActivity(): FragmentActivity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is FragmentActivity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+@Composable
+private fun UserPicker(users: List<PcUser>, onDismiss: () -> Unit, onPick: (PcUser) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Entrar como") },
+        text = {
+            Column {
+                users.forEach { u ->
+                    TextButton(onClick = { onPick(u) }, enabled = u.canLogin, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(u.displayName, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (u.canLogin) u.stateText else "nada salvo no PC",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun UsersCard(users: List<PcUser>, enabled: Boolean, onLogin: (PcUser) -> Unit) {
+    SectionCard(title = "Usuários") {
+        users.forEach { u ->
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(u.displayName, style = MaterialTheme.typography.bodyLarge)
+                    val how = when {
+                        "password" in u.methods -> "entra com senha"
+                        "pin" in u.methods -> "entra com PIN"
+                        else -> "salve a senha no PC para entrar"
+                    }
+                    Text(
+                        "${u.stateText} • $how",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val here = u.onScreen && !u.locked
+                FilledTonalButton(onClick = { onLogin(u) }, enabled = enabled && u.canLogin && !here) {
+                    Text(if (here) "Na tela" else "Entrar")
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -177,7 +304,7 @@ private fun StatusCard(state: UiState, onWake: () -> Unit) {
         }
         if (!s.pinConfigured) {
             Text(
-                "PIN não configurado: no PC, abra o Remote Control e salve o PIN na aba \"PIN\".",
+                "Ninguém pode entrar pelo celular ainda: no PC, abra o Remote Control e salve a senha na aba \"Usuários\".",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -279,6 +406,7 @@ private fun ActionButton(
 private fun ActionsCard(
     enabled: Boolean,
     state: String?,
+    onLogin: () -> Unit,
     onAction: (String, String) -> Unit,
     onConfirm: (Confirmation) -> Unit,
 ) {
@@ -287,7 +415,7 @@ private fun ActionsCard(
         val m = Modifier
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton("Fazer login", Icons.Filled.LockOpen, enabled, m.weight(1f), primary = state != "unlocked") {
-                onAction("unlock", "Fazendo login")
+                onLogin()
             }
             ActionButton("Bloquear", Icons.Filled.Lock, enabled, m.weight(1f)) {
                 onAction("lock", "Bloqueando")

@@ -17,6 +17,9 @@ enum TypePinExit {
 int RunTypePinHelper(int wakeDelayMs, int keyDelayMs, const std::string& pressEnter,
                      const std::string& wakeKey);
 
+// Roda como SYSTEM na tela de login: acende o monitor mexendo o mouse (não digita nada).
+int RunWakeHelper();
+
 // Roda como o usuário logado: bloqueia a tela.
 int RunLockHelper();
 

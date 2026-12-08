@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -32,11 +33,20 @@ struct UnlockOptions {
   std::string wake_key = "space";    // tecla que tira a cortina: space, ctrl, enter, esc, none
 };
 
+// Senha e PIN de um usuário do Windows, cifrados com DPAPI (base64).
+struct UserSecrets {
+  std::string name;
+  std::string password_protected;
+  std::string pin_protected;
+};
+
 struct Config {
   int port = 8765;
   std::string bind = "0.0.0.0";
   std::string key;            // chave de pareamento (texto)
-  std::string pin_protected;  // PIN cifrado com DPAPI (base64)
+  std::string pin_protected;  // PIN antigo (um só, sem usuário): vale para quem está na tela de bloqueio
+  std::map<std::string, UserSecrets> users;  // por SID
+  bool credential_provider = true;  // módulo da tela de login (entrar como qualquer usuário)
   int shutdown_delay_seconds = 5;
   bool auto_update = false;  // instala versões novas sozinho
   UnlockOptions unlock;

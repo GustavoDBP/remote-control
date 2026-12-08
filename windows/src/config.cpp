@@ -119,6 +119,17 @@ Config ParseConfig(const json& j) {
   c.bind = j.value("bind", c.bind);
   c.key = j.value("key", std::string());
   c.pin_protected = j.value("pin_protected", std::string());
+  if (j.contains("users") && j["users"].is_object()) {
+    for (auto it = j["users"].begin(); it != j["users"].end(); ++it) {
+      if (!it.value().is_object()) continue;
+      UserSecrets u;
+      u.name = it.value().value("name", std::string());
+      u.password_protected = it.value().value("password_protected", std::string());
+      u.pin_protected = it.value().value("pin_protected", std::string());
+      c.users[it.key()] = std::move(u);
+    }
+  }
+  c.credential_provider = j.value("credential_provider", c.credential_provider);
   c.shutdown_delay_seconds = j.value("shutdown_delay_seconds", c.shutdown_delay_seconds);
   c.auto_update = j.value("auto_update", c.auto_update);
   if (j.contains("unlock") && j["unlock"].is_object()) {

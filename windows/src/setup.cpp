@@ -10,6 +10,7 @@
 
 #include "config.h"
 #include "crypto.h"
+#include "logonbridge.h"
 #include "service.h"
 #include "session.h"
 #include "sysinfo.h"
@@ -142,6 +143,11 @@ bool InstallAll(std::string* error) {
   LoadConfigJson(&j, error);
   ConfigureFirewall(dest, ParseConfig(j).port);
   CreateShortcut(dest, StartMenuShortcut());
+  std::string cpErr;
+  if (ParseConfig(j).credential_provider && !InstallCredentialProvider(dir, &cpErr)) {
+    if (error) *error = "módulo da tela de login: " + cpErr;
+    return false;
+  }
   return InstallService(dest, error);
 }
 
@@ -149,6 +155,7 @@ bool UninstallAll(std::string* error) {
   if (!UninstallService(error)) return false;
   RunHidden(std::wstring(L"netsh advfirewall firewall delete rule name=\"") + RC_FIREWALL_RULE + L"\"");
   DeleteFileW(StartMenuShortcut().c_str());
+  UninstallCredentialProvider(InstallDir(), nullptr);
   return true;
 }
 

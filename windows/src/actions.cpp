@@ -13,9 +13,11 @@
 #include "crypto.h"
 #include "events.h"
 #include "helpers.h"
+#include "logonbridge.h"
 #include "session.h"
 #include "sysinfo.h"
 #include "updater.h"
+#include "users.h"
 #include "util.h"
 
 namespace rc {
@@ -39,20 +41,9 @@ const AppEntry* FindApp(const Config& cfg, const std::string& target) {
   return nullptr;
 }
 
-json Unlock(const Config& cfg) {
-  if (cfg.pin_protected.empty()) {
-    return Fail("PIN não configurado. No PC, abra o Remote Control e salve o PIN na aba \"PIN\".");
-  }
-  std::unique_lock<std::mutex> lock(g_unlockMu, std::try_to_lock);
-  if (!lock.owns_lock()) return Fail("Já estou desbloqueando, aguarde.");
-
-  std::string user;
-  DWORD session = 0;
-  std::string state = ConsoleState(&user, nullptr, &session);
-  if (state == "unlocked") return Ok("O PC já está desbloqueado (" + user + ").");
-
+json TypePin(const Config& cfg, const std::string& pinProtected, DWORD session) {
   std::string pin, err;
-  if (!UnprotectSecret(cfg.pin_protected, &pin, &err)) return Fail("Não consegui ler o PIN salvo: " + err);
+  if (!UnprotectSecret(pinProtected, &pin, &err)) return Fail("Não consegui ler o PIN salvo: " + err);
 
   std::wstring args = L"--type-pin " + std::to_wstring(cfg.unlock.wake_delay_ms) + L" " +
                       std::to_wstring(cfg.unlock.key_delay_ms) + L" " + Wide(cfg.unlock.press_enter) + L" " +
@@ -65,12 +56,131 @@ json Unlock(const Config& cfg) {
     case kPinUnlocked: return Ok("PC desbloqueado.");
     case kPinNotLocked: return Ok("A tela não estava bloqueada. Nada foi digitado.");
     case kPinStillLocked:
-      return Fail("Digitei o PIN, mas o PC continua bloqueado. Confira o PIN na aba \"PIN\" do Remote Control "
+      return Fail("Digitei o PIN, mas o PC continua bloqueado. Confira o PIN na aba \"Usuários\" do Remote Control "
                   "ou aumente unlock.wake_delay_ms no config.json.");
     case kPinNoDesktop: return Fail("Não consegui acessar a tela de login.");
     case kPinInputFailed: return Fail("O Windows recusou as teclas enviadas.");
     default: return Fail("O auxiliar terminou com código " + std::to_string(r.exitCode) + ".");
   }
+}
+
+bool WaitConsoleState(const char* wanted, int timeoutMs) {
+  for (int t = 0; t < timeoutMs; t += 250) {
+    if (ConsoleState(nullptr, nullptr, nullptr) == wanted) return true;
+    Sleep(250);
+  }
+  return false;
+}
+
+// Entra com a senha pelo módulo da tela de login. Funciona para qualquer usuário.
+json LogonWithPassword(const Config& cfg, const WinUser& target, const UserSecrets& sec) {
+  std::string name = DisplayName(target);
+  DWORD session = 0;
+  std::string state = ConsoleState(nullptr, nullptr, &session);
+  if (state == "unlocked") {
+    // Outra pessoa está usando: bloqueia e entra como o usuário pedido (troca de usuário).
+    LaunchResult r = RunAsUser(session, SelfPath(), L"--lock", true, 10000, /*hidden=*/true);
+    if (!r.ok || r.exitCode != 0 || !WaitConsoleState("locked", 6000)) {
+      return Fail("Outra pessoa está usando o PC e não consegui bloquear para trocar de usuário.");
+    }
+    Sleep(1500);  // tempo para a tela de bloqueio carregar
+    session = ConsoleSessionId();
+  }
+  // Acende a tela (sem digitar nada).
+  RunSelfAsSystem(session, L"--wake", L"winsta0\\winlogon", "", 5000);
+
+  std::string pw, err;
+  if (!UnprotectSecret(sec.password_protected, &pw, &err)) return Fail("Não consegui ler a senha salva: " + err);
+  LogonAttempt a = SendLogonToScreen(target.sid, name, target.logonUser, target.logonDomain, pw, 15000);
+  SecureZeroMemory(pw.data(), pw.size());
+
+  if (!a.delivered) {
+    CancelLogonOnScreen();
+    if (!cfg.credential_provider || !CredentialProviderRegistered()) {
+      return Fail("O módulo da tela de login está desligado. Abra o Remote Control no PC e clique em Reinstalar.");
+    }
+    return Fail("A tela de login não respondeu. Se você acabou de instalar ou atualizar, bloqueie e desbloqueie "
+                "o PC uma vez pelo teclado (ou reinicie) para o Windows carregar o módulo.");
+  }
+  if (a.hasResult && a.status != 0) return Fail("Não entrou como " + name + ": " + LogonStatusText(a.status, a.substatus) + ".");
+  if (!a.submitted) {
+    CancelLogonOnScreen();
+    return Fail("A tela de login recebeu o pedido, mas não entrou. Toque na tela do PC ou tente de novo.");
+  }
+  for (int t = 0; t < 20000; t += 500) {
+    LogonAttempt now = GetLogonAttempt(a.id);
+    if (now.hasResult && now.status != 0) {
+      return Fail("Não entrou como " + name + ": " + LogonStatusText(now.status, now.substatus) + ".");
+    }
+    for (const auto& u : ListWindowsUsers()) {
+      if (u.sid == target.sid && u.onScreen && !u.locked) return Ok("Entrou como " + name + ".");
+    }
+    Sleep(500);
+  }
+  return Ok("Login enviado como " + name + ". O Windows ainda está abrindo a sessão.");
+}
+
+json Unlock(const Config& cfg, const std::string& who, const std::string& method) {
+  std::unique_lock<std::mutex> lock(g_unlockMu, std::try_to_lock);
+  if (!lock.owns_lock()) return Fail("Já estou entrando, aguarde.");
+
+  std::vector<WinUser> users = ListWindowsUsers();
+  std::string lockSid = LockScreenUserSid();
+  const WinUser* target = nullptr;
+  if (!who.empty()) {
+    target = FindWindowsUser(users, who);
+    if (!target) return Fail("Não achei o usuário \"" + who + "\" neste PC.");
+  } else {
+    for (const auto& u : users) {
+      if (u.sid == lockSid) target = &u;
+    }
+    if (!target && users.size() == 1) target = &users[0];
+  }
+
+  DWORD session = 0;
+  std::string consoleUser;
+  std::string state = ConsoleState(&consoleUser, nullptr, &session);
+  if (state == "unlocked" && (!target || target->onScreen)) {
+    return Ok("O PC já está desbloqueado (" + consoleUser + ").");
+  }
+
+  std::string name = target ? DisplayName(*target) : "o usuário da tela";
+  const UserSecrets* sec = target ? SecretsFor(cfg, target->sid) : nullptr;
+  bool hasPassword = sec && !sec->password_protected.empty();
+  bool isLockScreenUser = !target || target->sid == lockSid;
+  std::string pin = sec ? sec->pin_protected : "";
+  if (pin.empty() && isLockScreenUser) pin = cfg.pin_protected;  // PIN salvo antes de existir a lista de usuários
+
+  bool moduleReady = cfg.credential_provider && CredentialProviderRegistered();
+  bool usePassword;
+  if (method == "password") {
+    if (!hasPassword) return Fail("A senha de " + name + " não está salva. No PC, abra o Remote Control › Usuários.");
+    usePassword = true;
+  } else if (method == "pin") {
+    if (pin.empty()) return Fail("O PIN de " + name + " não está salvo. No PC, abra o Remote Control › Usuários.");
+    usePassword = false;
+  } else {
+    // Senha é mais confiável (escolhe o usuário certo); PIN só serve para quem já está na tela.
+    usePassword = hasPassword && (moduleReady || pin.empty() || !isLockScreenUser);
+  }
+
+  if (usePassword) {
+    if (!cfg.credential_provider) {
+      return Fail("O login por senha está desligado (credential_provider = false no config.json).");
+    }
+    if (!moduleReady) {
+      return Fail("O módulo da tela de login não está instalado. Abra o Remote Control no PC e clique em Reinstalar.");
+    }
+    return LogonWithPassword(cfg, *target, *sec);
+  }
+  if (pin.empty()) {
+    return Fail("Não tenho senha nem PIN de " + name + ". No PC, abra o Remote Control e salve na aba \"Usuários\".");
+  }
+  if (!isLockScreenUser || state == "unlocked") {
+    return Fail("Com PIN só dá para entrar como quem já aparece na tela de bloqueio. Para entrar como " + name +
+                ", salve a senha dele na aba \"Usuários\" do Remote Control.");
+  }
+  return TypePin(cfg, pin, session);
 }
 
 json Lock() {
@@ -207,7 +317,7 @@ json Summary(const Config& cfg) {
 json ExecuteAction(const Config& cfg, const ActionRequest& req, const std::string& client) {
   json result;
   const std::string& a = req.action;
-  if (a == "unlock") result = Unlock(cfg);
+  if (a == "unlock") result = Unlock(cfg, req.target, req.method);
   else if (a == "lock") result = Lock();
   else if (a == "shutdown") result = Power(cfg, false, req.force);
   else if (a == "restart") result = Power(cfg, true, req.force);
@@ -310,6 +420,17 @@ ParsedCommand ParseCommand(const Config& cfg, const std::string& text) {
     if (StartsWithAny(w, {"desbloque", "destrav", "login", "logar", "loga", "entra", "unlock"}) ||
         (w == "fazer" && i + 1 < words.size() && StartsWithAny(words[i + 1], {"login", "logon"}))) {
       r.action = "unlock";
+      // "entrar como maria", "login do joao": procura um nome de usuário na frase.
+      for (const auto& u : ListWindowsUsers()) {
+        for (const std::string& n : {u.name, u.fullName}) {
+          std::vector<std::string> nw = SplitWords(NormalizeText(n));
+          if (nw.empty()) continue;
+          for (const auto& word : words) {
+            if (word == nw[0] && word.size() > 2) r.target = u.sid;
+          }
+        }
+        if (!r.target.empty()) break;
+      }
       return pc;
     }
     if (StartsWithAny(w, {"bloque", "trav", "lock"})) {

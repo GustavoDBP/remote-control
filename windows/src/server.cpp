@@ -150,6 +150,7 @@ bool ApiServer::Start(std::string* error) {
     a.action = body.value("action", std::string());
     a.target = body.value("target", std::string());
     a.force = body.value("force", false);
+    a.method = body.value("method", std::string());
     SendJson(res, ExecuteAction(cfg, a, req.remote_addr));
   }));
 

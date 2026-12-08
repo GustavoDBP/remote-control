@@ -127,6 +127,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     return RunTypePinHelper(std::atoi(args[1].c_str()), std::atoi(args[2].c_str()), args[3], args[4]);
   }
   if (cmd == "--lock") return RunLockHelper();
+  if (cmd == "--wake") return RunWakeHelper();
   if (cmd == "--apply-update" && args.size() >= 3) return RunApplyUpdate(Wide(args[1]), Wide(args[2]));
 
   if (cmd == "run") {

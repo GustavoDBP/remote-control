@@ -50,6 +50,8 @@ fun App(vm: MainViewModel) {
             pcVersion = state.status?.version,
             checkingUpdates = state.checkingUpdates,
             onCheckUpdates = vm::checkUpdates,
+            requireBiometric = state.settings.requireBiometric,
+            onRequireBiometric = vm::setRequireBiometric,
         )
         return
     }

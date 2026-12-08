@@ -17,6 +17,8 @@
 #include "events.h"
 #include "session.h"
 #include "updater.h"
+#include "users.h"
+#include "logonbridge.h"
 #include "util.h"
 #include "version.h"
 
@@ -274,6 +276,32 @@ json StatusJson(const Config& cfg) {
   }
   j["sessions"] = sessions;
 
+  // Usuários que podem entrar, e como cada um pode entrar pelo celular.
+  std::string lockSid = LockScreenUserSid();
+  bool module = cfg.credential_provider && CredentialProviderRegistered();
+  json users = json::array();
+  for (const auto& u : ListWindowsUsers()) {
+    const UserSecrets* sec = SecretsFor(cfg, u.sid);
+    bool hasPassword = sec && !sec->password_protected.empty();
+    bool hasPin = (sec && !sec->pin_protected.empty()) || (u.sid == lockSid && !cfg.pin_protected.empty());
+    json methods = json::array();
+    if (hasPassword && module) methods.push_back("password");
+    if (hasPin && u.sid == lockSid) methods.push_back("pin");
+    users.push_back({{"sid", u.sid},
+                     {"name", u.name},
+                     {"display_name", DisplayName(u)},
+                     {"kind", u.kind},
+                     {"logged_in", u.loggedIn},
+                     {"locked", u.locked},
+                     {"on_screen", u.onScreen},
+                     {"lock_screen", u.sid == lockSid},
+                     {"has_password", hasPassword},
+                     {"has_pin", hasPin},
+                     {"methods", methods}});
+  }
+  j["users"] = users;
+  j["logon_module"] = module;
+
   json net = json::array();
   for (const auto& n : NetworkInterfaces()) {
     net.push_back({{"name", n.name}, {"mac", n.mac}, {"ipv4", n.ipv4}, {"broadcast", n.broadcast}});
@@ -296,7 +324,10 @@ json StatusJson(const Config& cfg) {
     apps.push_back({{"id", a.id}, {"name", a.name}, {"running", running}, {"can_close", !a.process.empty()}});
   }
   j["apps"] = apps;
-  j["pin_configured"] = !cfg.pin_protected.empty();
+  // Alguém consegue entrar pelo celular? (nome antigo do campo, mantido para apps antigos)
+  bool anyLogin = !cfg.pin_protected.empty();
+  for (const auto& u : j["users"]) anyLogin = anyLogin || !u["methods"].empty();
+  j["pin_configured"] = anyLogin;
   UpdateInfo up = LastUpdateCheck();
   j["update"] = {{"available", up.available},
                  {"latest", up.latest},

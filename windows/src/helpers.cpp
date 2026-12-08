@@ -148,6 +148,14 @@ int RunTypePinHelper(int wakeDelayMs, int keyDelayMs, const std::string& pressEn
   return unlocked ? kPinUnlocked : kPinStillLocked;
 }
 
+int RunWakeHelper() {
+  HDESK desk = OpenInputDesktop(0, FALSE, GENERIC_ALL);
+  if (desk) SetThreadDesktop(desk);
+  SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+  NudgeMouse();
+  return 0;
+}
+
 int RunLockHelper() { return LockWorkStation() ? 0 : 1; }
 
 }  // namespace rc

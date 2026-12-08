@@ -44,8 +44,9 @@ class RcClient(host: String, port: Int, key: String) {
 
     suspend fun events(): List<EventItem> = parseEvents(signed("GET", "/api/events"))
 
-    suspend fun action(action: String, target: String = "", force: Boolean = false): ActionResult {
+    suspend fun action(action: String, target: String = "", force: Boolean = false, method: String = ""): ActionResult {
         val body = JSONObject().put("action", action).put("target", target).put("force", force)
+        if (method.isNotEmpty()) body.put("method", method)
         return result(signed("POST", "/api/action", body))
     }
 

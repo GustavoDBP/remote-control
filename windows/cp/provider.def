@@ -1,0 +1,4 @@
+LIBRARY RemoteControlCP
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

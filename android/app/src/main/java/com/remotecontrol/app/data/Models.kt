@@ -35,6 +35,30 @@ data class AppInfo(
     val canClose: Boolean,
 )
 
+/** Conta do Windows que pode entrar no PC. */
+data class PcUser(
+    val sid: String,
+    val name: String,
+    val displayName: String,
+    val kind: String,
+    val loggedIn: Boolean,
+    val locked: Boolean,
+    val onScreen: Boolean,
+    val lockScreen: Boolean,
+    /** Como o celular consegue entrar com ela: "password" e/ou "pin". Vazio = nada salvo no PC. */
+    val methods: List<String>,
+) {
+    val canLogin get() = methods.isNotEmpty()
+    val stateText
+        get() = when {
+            onScreen && !locked -> "na tela"
+            loggedIn && locked -> "sessão bloqueada"
+            loggedIn -> "sessão aberta"
+            lockScreen -> "na tela de bloqueio"
+            else -> "fora"
+        }
+}
+
 data class Status(
     val hostname: String,
     val os: String,
@@ -49,6 +73,7 @@ data class Status(
     val tracked: List<TrackedProcess>,
     val apps: List<AppInfo>,
     val pinConfigured: Boolean,
+    val users: List<PcUser>,
     /** Versão nova do programa do PC, se o PC achou uma. */
     val pcUpdateAvailable: Boolean,
     val pcLatestVersion: String,
@@ -131,6 +156,19 @@ fun parseStatus(j: JSONObject): Status {
             )
         },
         pinConfigured = j.optBoolean("pin_configured"),
+        users = j.optJSONArray("users").mapObjects {
+            PcUser(
+                sid = it.optString("sid"),
+                name = it.optString("name"),
+                displayName = it.optString("display_name", it.optString("name")),
+                kind = it.optString("kind"),
+                loggedIn = it.optBoolean("logged_in"),
+                locked = it.optBoolean("locked"),
+                onScreen = it.optBoolean("on_screen"),
+                lockScreen = it.optBoolean("lock_screen"),
+                methods = it.optJSONArray("methods").strings(),
+            )
+        },
         pcUpdateAvailable = j.optJSONObject("update")?.optBoolean("available") ?: false,
         pcLatestVersion = j.optJSONObject("update")?.optString("latest").orEmpty(),
     )

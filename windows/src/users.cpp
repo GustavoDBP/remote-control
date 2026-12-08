@@ -207,6 +207,15 @@ std::string LockScreenUserSid() {
   return {};
 }
 
+bool UsesWindowsHelloBiometrics(const std::string& sid) {
+  if (sid.empty()) return false;
+  std::wstring path = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WinBio\\AccountInfo\\" + Wide(sid);
+  DWORD factors = 0, size = sizeof(factors);
+  LONG r = RegGetValueW(HKEY_LOCAL_MACHINE, path.c_str(), L"EnrolledFactors", RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY,
+                        nullptr, &factors, &size);
+  return r == ERROR_SUCCESS && factors != 0;
+}
+
 bool VerifyWindowsPassword(const WinUser& u, const std::string& password, std::string* error) {
   std::wstring pw = Wide(password);
   HANDLE tok = nullptr;

@@ -27,11 +27,11 @@ Celular ──HTTP + assinatura HMAC──► RemoteControl.exe (serviço, conta
 | Jeito | Como funciona | Quando usar |
 |---|---|---|
 | **Senha** (recomendado) | O programa instala um *credential provider*: um módulo (`RemoteControlCP.dll`) que a tela de login do Windows carrega. Ele fica invisível. Quando o celular pede, o serviço passa usuário e senha para ele por um canal que só o sistema abre, e o Windows entra sozinho. | Entra como **qualquer** usuário, mesmo com outra pessoa na tela (troca de usuário). |
-| **PIN** | O serviço abre um auxiliar na tela de bloqueio e digita o PIN com `SendInput`. | Só entra como quem já aparece na tela de bloqueio. |
+| **PIN** | O serviço abre um auxiliar na tela de bloqueio e digita o PIN com `SendInput`. | Só entra como quem já aparece na tela de bloqueio. **Não funciona** se o PC usa digital ou rosto do Windows Hello: a tela abre pedindo isso e não mostra a caixa do PIN. |
 
 O Windows não deixa programas usarem o PIN do Windows Hello nem a digital do PC por fora (eles ficam presos ao chip de segurança do PC). Por isso o jeito "Senha" usa a senha da conta. Para uma conta Microsoft, é a senha do e-mail.
 
-**Digital do celular.** Antes de qualquer login, o app pede a digital (ou o rosto, ou o bloqueio do celular). Só depois manda o pedido ao PC. Dá para desligar em Configurações do app.
+**Digital do celular.** Para desbloquear o PC com a digital do celular, salve a **senha** do usuário. Antes de qualquer login, o app pede a digital (ou o rosto, ou o bloqueio do celular). Só depois manda o pedido ao PC. Dá para desligar em Configurações do app.
 
 **Segurança**
 - Senhas e PINs ficam no PC, cifrados com DPAPI, numa pasta que só administradores leem (`C:\ProgramData\RemoteControl`). O celular nunca envia nem guarda senha.

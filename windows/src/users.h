@@ -34,6 +34,9 @@ const WinUser* FindWindowsUser(const std::vector<WinUser>& users, const std::str
 // Usuário que a tela de bloqueio mostra (o da sessão do monitor ou o último que entrou).
 std::string LockScreenUserSid();
 
+// O usuário cadastrou digital ou rosto no Windows Hello? (aí a tela de bloqueio abre pedindo isso, não o PIN)
+bool UsesWindowsHelloBiometrics(const std::string& sid);
+
 // Confere a senha com o Windows. Não abre sessão.
 bool VerifyWindowsPassword(const WinUser& u, const std::string& password, std::string* error);
 

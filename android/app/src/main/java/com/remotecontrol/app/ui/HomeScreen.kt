@@ -207,7 +207,7 @@ private fun UserPicker(users: List<PcUser>, onDismiss: () -> Unit, onPick: (PcUs
                         Column(Modifier.fillMaxWidth()) {
                             Text(u.displayName, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                if (u.canLogin) u.stateText else "nada salvo no PC",
+                                if (u.canLogin) u.stateText else u.missingText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -232,7 +232,7 @@ private fun UsersCard(users: List<PcUser>, enabled: Boolean, onLogin: (PcUser) -
                     val how = when {
                         "password" in u.methods -> "entra com senha"
                         "pin" in u.methods -> "entra com PIN"
-                        else -> "salve a senha no PC para entrar"
+                        else -> u.missingText
                     }
                     Text(
                         "${u.stateText} • $how",

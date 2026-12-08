@@ -13,6 +13,7 @@
 #include "crypto.h"
 #include "events.h"
 #include "helpers.h"
+#include "log.h"
 #include "logonbridge.h"
 #include "session.h"
 #include "sysinfo.h"
@@ -151,7 +152,6 @@ json Unlock(const Config& cfg, const std::string& who, const std::string& method
   std::string pin = sec ? sec->pin_protected : "";
   if (pin.empty() && isLockScreenUser) pin = cfg.pin_protected;  // PIN salvo antes de existir a lista de usuários
 
-  bool moduleReady = cfg.credential_provider && CredentialProviderRegistered();
   bool usePassword;
   if (method == "password") {
     if (!hasPassword) return Fail("A senha de " + name + " não está salva. No PC, abra o Remote Control › Usuários.");
@@ -160,26 +160,41 @@ json Unlock(const Config& cfg, const std::string& who, const std::string& method
     if (pin.empty()) return Fail("O PIN de " + name + " não está salvo. No PC, abra o Remote Control › Usuários.");
     usePassword = false;
   } else {
-    // Senha é mais confiável (escolhe o usuário certo); PIN só serve para quem já está na tela.
-    usePassword = hasPassword && (moduleReady || pin.empty() || !isLockScreenUser);
+    // Com a senha salva, sempre vai pela senha: escolhe o usuário certo e não depende da tela.
+    usePassword = hasPassword && cfg.credential_provider;
   }
 
   if (usePassword) {
     if (!cfg.credential_provider) {
       return Fail("O login por senha está desligado (credential_provider = false no config.json).");
     }
-    if (!moduleReady) {
-      return Fail("O módulo da tela de login não está instalado. Abra o Remote Control no PC e clique em Reinstalar.");
+    if (!CredentialProviderRegistered()) {
+      // Instala agora (o serviço roda como SYSTEM). A tela de login carrega na próxima vez que aparecer.
+      std::wstring dir = SelfPath();
+      dir = dir.substr(0, dir.find_last_of(L"\\/"));
+      std::string err;
+      if (!InstallCredentialProvider(dir, &err)) {
+        return Fail("Não consegui instalar o módulo da tela de login: " + err + ". Abra o Remote Control no PC e clique em Reinstalar.");
+      }
+      Log("módulo da tela de login instalado na hora do login");
     }
+    Log("login como " + name + " pela senha");
     return LogonWithPassword(cfg, *target, *sec);
   }
   if (pin.empty()) {
-    return Fail("Não tenho senha nem PIN de " + name + ". No PC, abra o Remote Control e salve na aba \"Usuários\".");
+    return Fail("Não tenho a senha de " + name + ". No PC, abra o Remote Control › Usuários e clique em \"Salvar senha…\". "
+                "Depois disso, a digital do celular desbloqueia o PC.");
   }
   if (!isLockScreenUser || state == "unlocked") {
     return Fail("Com PIN só dá para entrar como quem já aparece na tela de bloqueio. Para entrar como " + name +
                 ", salve a senha dele na aba \"Usuários\" do Remote Control.");
   }
+  if (method != "pin" && target && UsesWindowsHelloBiometrics(target->sid)) {
+    return Fail("A tela de bloqueio deste PC pede a digital ou o rosto, então o PIN digitado não entra. "
+                "No PC, abra o Remote Control › Usuários e clique em \"Salvar senha…\" (para conta Microsoft, a senha do e-mail). "
+                "Depois disso, a digital do celular desbloqueia o PC.");
+  }
+  Log("login como " + name + " digitando o PIN");
   return TypePin(cfg, pin, session);
 }
 

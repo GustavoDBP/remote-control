@@ -284,9 +284,11 @@ json StatusJson(const Config& cfg) {
     const UserSecrets* sec = SecretsFor(cfg, u.sid);
     bool hasPassword = sec && !sec->password_protected.empty();
     bool hasPin = (sec && !sec->pin_protected.empty()) || (u.sid == lockSid && !cfg.pin_protected.empty());
+    bool helloBio = UsesWindowsHelloBiometrics(u.sid);
     json methods = json::array();
-    if (hasPassword && module) methods.push_back("password");
-    if (hasPin && u.sid == lockSid) methods.push_back("pin");
+    if (hasPassword && cfg.credential_provider) methods.push_back("password");
+    // Com digital/rosto no Windows, a tela não mostra a caixa do PIN: digitar não adianta.
+    if (hasPin && u.sid == lockSid && !helloBio) methods.push_back("pin");
     users.push_back({{"sid", u.sid},
                      {"name", u.name},
                      {"display_name", DisplayName(u)},
@@ -297,6 +299,7 @@ json StatusJson(const Config& cfg) {
                      {"lock_screen", u.sid == lockSid},
                      {"has_password", hasPassword},
                      {"has_pin", hasPin},
+                     {"windows_hello_biometrics", helloBio},
                      {"methods", methods}});
   }
   j["users"] = users;

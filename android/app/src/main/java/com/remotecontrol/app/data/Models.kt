@@ -47,8 +47,13 @@ data class PcUser(
     val lockScreen: Boolean,
     /** Como o celular consegue entrar com ela: "password" e/ou "pin". Vazio = nada salvo no PC. */
     val methods: List<String>,
+    /** O usuário entra com digital/rosto no próprio PC (o PIN digitado não funciona). */
+    val windowsHelloBiometrics: Boolean = false,
 ) {
     val canLogin get() = methods.isNotEmpty()
+    val missingText
+        get() = if (windowsHelloBiometrics) "o PC pede a digital dele: salve a senha no PC"
+        else "salve a senha no PC para entrar"
     val stateText
         get() = when {
             onScreen && !locked -> "na tela"
@@ -167,6 +172,7 @@ fun parseStatus(j: JSONObject): Status {
                 onScreen = it.optBoolean("on_screen"),
                 lockScreen = it.optBoolean("lock_screen"),
                 methods = it.optJSONArray("methods").strings(),
+                windowsHelloBiometrics = it.optBoolean("windows_hello_biometrics"),
             )
         },
         pcUpdateAvailable = j.optJSONObject("update")?.optBoolean("available") ?: false,

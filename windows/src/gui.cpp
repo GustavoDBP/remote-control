@@ -65,7 +65,7 @@ SvcLook g_svcLook = SvcLook::kBad;
 
 struct Controls {
   HWND svcStatus, install, uninstall, netWarn, netFix, qr, addr, port, key, version, update, autoUpdate;
-  HWND users;
+  HWND users, usersNote;
   HWND apps, procs, log;
 } c{};
 
@@ -652,6 +652,7 @@ void StartServiceTask(bool install) {
 }
 
 std::vector<WinUser> g_users;
+bool g_usersWarn = false;
 
 // O PIN antigo (de antes da lista de usuários) passa a ser do usuário da tela de bloqueio.
 void MigrateOldPin() {
@@ -678,13 +679,27 @@ void FillUsers() {
   if (!LoadCfg(&j)) return;
   Config cfg = ParseConfig(j);
   SendMessageW(c.users, LVM_DELETEALLITEMS, 0, 0);
+  std::string pinOnlyBio;
   for (const auto& u : g_users) {
     const UserSecrets* sec = SecretsFor(cfg, u.sid);
+    bool bio = UsesWindowsHelloBiometrics(u.sid);
+    bool hasPw = sec && !sec->password_protected.empty();
+    if (bio && !hasPw && pinOnlyBio.empty()) pinOnlyBio = DisplayName(u);
     std::string account = u.kind == "microsoft" ? u.email : u.kind == "domain" ? u.logonDomain + "\\" + u.name : u.name;
     std::string session = !u.loggedIn ? "" : u.locked ? "bloqueada" : u.onScreen ? "na tela" : "aberta";
-    LvAdd(c.users, {DisplayName(u), account, sec && !sec->password_protected.empty() ? "salva" : "—",
-                    sec && !sec->pin_protected.empty() ? "salvo" : "—", session});
+    std::string pinCell = sec && !sec->pin_protected.empty() ? (bio ? "salvo, não serve*" : "salvo") : "—";
+    LvAdd(c.users, {DisplayName(u), account, hasPw ? "salva" : "—", pinCell, session});
   }
+  g_usersWarn = !pinOnlyBio.empty();
+  SetText(c.usersNote,
+          g_usersWarn
+              ? "* " + pinOnlyBio + " entra com a digital ou o rosto no PC, e aí o PIN digitado não funciona. "
+                "Clique em \"Salvar senha…\" para entrar pela digital do celular. "
+                "Conta Microsoft: é a senha do e-mail."
+              : std::string("Conta Microsoft: use a senha da conta (a do e-mail), não o PIN.\n"
+                            "Se o login por senha não funcionar, veja em Configurações › Contas › Opções de entrada "
+                            "se está ligado \"permitir apenas o Windows Hello\" e desligue."));
+  InvalidateRect(c.usersNote, nullptr, TRUE);
   if (!g_users.empty()) {
     LVITEMW it{};
     it.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
@@ -808,16 +823,12 @@ void BuildUsersPage(HWND p) {
         L"Tudo fica guardado só neste PC, cifrado pelo Windows.",
         10, 36, 585, 52);
   c.users = MakeListView(p, 10, 94, 585, 250, IDC_USERS);
-  LvColumns(c.users, {{L"Usuário", 150}, {L"Conta", 175}, {L"Senha", 65}, {L"PIN", 60}, {L"Sessão", 110}});
+  LvColumns(c.users, {{L"Usuário", 135}, {L"Conta", 160}, {L"Senha", 55}, {L"PIN", 130}, {L"Sessão", 80}});
   Button(p, L"Salvar senha…", 10, 352, 125, 30, IDC_USER_PW);
   Button(p, L"Salvar PIN…", 140, 352, 115, 30, IDC_USER_PIN);
   Button(p, L"Apagar", 260, 352, 90, 30, IDC_USER_CLEAR);
   Button(p, L"Atualizar lista", 485, 352, 110, 30, IDC_USER_REFRESH);
-  Label(p,
-        L"Conta Microsoft: use a senha da conta (a do e-mail), não o PIN.\n"
-        L"Se o login por senha não funcionar, veja em Configurações › Contas › Opções de entrada se está ligado "
-        L"\"permitir apenas o Windows Hello\" e desligue.",
-        10, 396, 585, 66);
+  c.usersNote = Label(p, L"", 10, 396, 585, 66);
 }
 
 void BuildAppsPage(HWND p) {
@@ -1083,7 +1094,7 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         SetTextColor(dc, g_svcLook == SvcLook::kGood ? RGB(20, 130, 60)
                          : g_svcLook == SvcLook::kWarn ? RGB(170, 110, 0)
                                                        : RGB(190, 30, 30));
-      } else if (ctl == c.netWarn) {
+      } else if (ctl == c.netWarn || (ctl == c.usersNote && g_usersWarn)) {
         SetTextColor(dc, RGB(190, 30, 30));
       }
       return (LRESULT)GetSysColorBrush(COLOR_WINDOW);

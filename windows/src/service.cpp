@@ -26,6 +26,7 @@ void SetState(DWORD state, DWORD exitCode = NO_ERROR) {
   g_status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
   g_status.dwCurrentState = state;
   g_status.dwWin32ExitCode = exitCode;
+  g_status.dwServiceSpecificExitCode = exitCode == ERROR_SERVICE_SPECIFIC_ERROR ? 1 : 0;
   g_status.dwControlsAccepted =
       state == SERVICE_RUNNING ? (SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE) : 0;
   g_status.dwWaitHint = state == SERVICE_RUNNING ? 0 : 5000;

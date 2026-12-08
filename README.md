@@ -157,6 +157,8 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 
 Na primeira vez, toque em **Ler QR code do PC**. O código traz a chave e os endereços do PC na rede local. O app testa a rede local e a nuvem e usa o que responder. Também dá para digitar a chave à mão (o endereço local é opcional com a nuvem ligada). A tela inicial mostra se está **conectado pela rede local** ou **pela nuvem**.
 
+**Vários PCs:** toque no nome do PC no topo para trocar de PC ou em **Adicionar PC** para parear outro (leia o QR code dele). Cada PC tem a própria chave. Para esquecer um PC, abra as configurações (engrenagem) e toque em **Remover**.
+
 ## Atualizações
 
 Cada push na branch principal gera uma versão nova em *Releases* no GitHub. Ela traz o `.exe`, o `.apk` e um arquivo `.sha256` de cada um, que serve para conferir se o download chegou inteiro.

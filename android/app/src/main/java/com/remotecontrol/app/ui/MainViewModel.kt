@@ -32,8 +32,13 @@ import kotlinx.coroutines.launch
 enum class Tab { HOME, PROCESSES, EVENTS }
 
 data class UiState(
+    /** PC aberto agora. */
     val settings: Settings = Settings(),
+    /** Todos os PCs pareados. */
+    val pcs: List<Settings> = emptyList(),
     val showSettings: Boolean = false,
+    /** Tela de configuração aberta para adicionar um PC novo. */
+    val adding: Boolean = false,
     val tab: Tab = Tab.HOME,
     val status: Status? = null,
     /** null = ainda não sabemos */
@@ -85,8 +90,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        val s = prefs.load()
-        _state.update { it.copy(settings = s, showSettings = !s.configured) }
+        val pcs = prefs.loadAll()
+        val s = pcs.firstOrNull { it.id == prefs.selectedId() } ?: pcs.firstOrNull() ?: Settings()
+        _state.update { it.copy(settings = s, pcs = pcs, showSettings = !s.configured) }
         buildClient(s)
         runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
         viewModelScope.launch {
@@ -207,7 +213,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSettings(show: Boolean) {
         if (!show && !_state.value.settings.configured) return
-        _state.update { it.copy(showSettings = show) }
+        _state.update { it.copy(showSettings = show, adding = false) }
+    }
+
+    /** Abre a tela para parear mais um PC. */
+    fun addPc() {
+        _state.update { it.copy(showSettings = true, adding = true) }
+    }
+
+    /** Troca o PC aberto. */
+    fun selectPc(id: String) {
+        val pc = _state.value.pcs.firstOrNull { it.id == id } ?: return
+        if (pc.id == _state.value.settings.id && client != null) return
+        prefs.saveAll(_state.value.pcs, pc.id)
+        _state.update {
+            it.copy(
+                settings = pc, status = null, online = null, error = null, processes = emptyList(),
+                events = emptyList(), busy = null, route = null, showSettings = false, adding = false,
+            )
+        }
+        buildClient(pc)
+        viewModelScope.launch { refreshOnce() }
+    }
+
+    /** Esquece um PC. Se era o aberto, abre outro (ou a tela de parear, se não sobrou nenhum). */
+    fun removePc(id: String) {
+        val rest = _state.value.pcs.filterNot { it.id == id }
+        val current = _state.value.settings
+        if (current.id != id) {
+            prefs.saveAll(rest, current.id)
+            _state.update { it.copy(pcs = rest) }
+            return
+        }
+        val next = rest.firstOrNull()
+        prefs.saveAll(rest, next?.id.orEmpty())
+        _state.update { it.copy(pcs = rest) }
+        if (next != null) {
+            selectPc(next.id)
+        } else {
+            useConnector(null, "")
+            _state.update {
+                it.copy(
+                    settings = Settings(), status = null, online = null, error = null, processes = emptyList(),
+                    events = emptyList(), route = null, showSettings = true, adding = false,
+                )
+            }
+        }
+    }
+
+    /** Grava o PC (novo ou alterado) na lista. */
+    private fun persist(pc: Settings, select: Boolean) {
+        val list = _state.value.pcs
+        val updated = if (list.any { it.id == pc.id }) list.map { if (it.id == pc.id) pc else it } else list + pc
+        val selected = if (select) pc.id else _state.value.settings.id
+        prefs.saveAll(updated, selected)
+        _state.update { it.copy(pcs = updated, settings = if (select || it.settings.id == pc.id) pc else it.settings) }
     }
 
     fun refresh() {
@@ -216,38 +276,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refreshOnce() {
         val c = client ?: return
+        // Se o usuário trocar de PC no meio, a resposta do PC antigo é jogada fora.
+        val current = { client === c }
         try {
             val status = c.status()
+            if (!current()) return
             rememberWakeInfo(status)
             _state.update { it.copy(status = status, online = true, error = null) }
             when (_state.value.tab) {
                 Tab.PROCESSES -> {
                     val list = c.processes()
-                    _state.update { it.copy(processes = list) }
+                    if (current()) _state.update { it.copy(processes = list) }
                 }
                 Tab.EVENTS -> {
                     val list = c.events()
-                    _state.update { it.copy(events = list) }
+                    if (current()) _state.update { it.copy(events = list) }
                 }
                 Tab.HOME -> Unit
             }
         } catch (e: RcException) {
-            _state.update { it.copy(online = if (e.offline) false else it.online, error = e.message) }
+            if (current()) _state.update { it.copy(online = if (e.offline) false else it.online, error = e.message) }
         } catch (e: Exception) {
-            _state.update { it.copy(error = e.message ?: e.toString()) }
+            if (current()) _state.update { it.copy(error = e.message ?: e.toString()) }
         }
     }
 
-    /** Guarda o MAC da placa de rede que o celular usa para falar com o PC. */
+    /** Guarda o nome do PC e o MAC da placa de rede (para o Wake-on-LAN). */
     private fun rememberWakeInfo(status: Status) {
         val s = _state.value.settings
+        var updated = s
+        if (status.hostname.isNotBlank() && status.hostname != s.name) updated = updated.copy(name = status.hostname)
         val nic = status.network.firstOrNull { s.host in it.ipv4 }
             ?: status.network.firstOrNull { it.mac.isNotBlank() }
-            ?: return
-        if (nic.mac.isBlank() || (nic.mac == s.mac && nic.broadcast == s.broadcast)) return
-        val updated = s.copy(mac = nic.mac, broadcast = nic.broadcast)
-        prefs.save(updated)
-        _state.update { it.copy(settings = updated) }
+        if (nic != null && nic.mac.isNotBlank()) updated = updated.copy(mac = nic.mac, broadcast = nic.broadcast)
+        if (updated != s) persist(updated, select = false)
     }
 
     fun runAction(action: String, label: String, target: String = "", force: Boolean = false) {
@@ -320,7 +382,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch {
             val ordered = hosts.filter { it.isNotBlank() }.sortedBy { if (isPrivateLan(it)) 0 else 1 }
-            val candidate = _state.value.settings.copy(
+            // Adicionando: PC novo, a não ser que esta chave já seja de um PC da lista (pareou de novo).
+            val st = _state.value
+            val sameKey = st.pcs.firstOrNull { RcClient.normalizeKey(it.key) == RcClient.normalizeKey(key) }
+            val base = when {
+                st.adding -> sameKey ?: Settings(id = Settings.newId())
+                st.settings.id.isBlank() -> Settings(id = Settings.newId())
+                else -> st.settings
+            }
+            val candidate = base.copy(
                 host = ordered.firstOrNull().orEmpty(),
                 port = port,
                 key = key.trim(),
@@ -338,10 +408,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val status = RcClient(test, candidate.key).status()
                 // Guarda o endereço local que respondeu (se for pela nuvem, fica o primeiro do QR code).
-                val s = candidate.copy(host = test.lanHost ?: candidate.host)
-                prefs.save(s)
+                val s = candidate.copy(host = test.lanHost ?: candidate.host, name = status.hostname)
+                persist(s, select = true)
                 _state.update {
-                    it.copy(settings = s, status = status, online = true, error = null, showSettings = false)
+                    it.copy(
+                        settings = s, status = status, online = true, error = null, showSettings = false, adding = false,
+                        processes = emptyList(), events = emptyList(), busy = null,
+                    )
                 }
                 useConnector(test, s.key)
                 rememberWakeInfo(status)

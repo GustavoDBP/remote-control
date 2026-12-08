@@ -215,7 +215,7 @@ private fun Dot(color: Color) {
 @Composable
 private fun StatusCard(state: UiState, onWake: () -> Unit) {
     val s: Status? = state.status
-    SectionCard(title = s?.hostname ?: state.settings.host) {
+    SectionCard(title = s?.hostname ?: state.settings.displayName) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (color, text) = when (state.online) {

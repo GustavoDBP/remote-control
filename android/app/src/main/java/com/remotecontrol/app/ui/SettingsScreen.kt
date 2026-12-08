@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,7 +55,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     settings: Settings,
+    adding: Boolean,
     canGoBack: Boolean,
+    /** Esquece este PC (null = não mostra o botão). */
+    onRemove: (() -> Unit)?,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onSave: (host: String, port: Int, key: String, useRelay: Boolean, onDone: (Boolean) -> Unit) -> Unit,
@@ -63,11 +68,14 @@ fun SettingsScreen(
     checkingUpdates: Boolean,
     onCheckUpdates: () -> Unit,
 ) {
-    var host by rememberSaveable { mutableStateOf(settings.host) }
-    var port by rememberSaveable { mutableStateOf(settings.port.toString()) }
-    var key by rememberSaveable { mutableStateOf(settings.key) }
-    var useRelay by rememberSaveable { mutableStateOf(settings.relayEnabled) }
+    // Os campos recomeçam ao trocar de PC ou ao abrir para adicionar um novo.
+    val formKey = settings.id + adding
+    var host by rememberSaveable(formKey) { mutableStateOf(settings.host) }
+    var port by rememberSaveable(formKey) { mutableStateOf(settings.port.toString()) }
+    var key by rememberSaveable(formKey) { mutableStateOf(settings.key) }
+    var useRelay by rememberSaveable(formKey) { mutableStateOf(settings.relayEnabled) }
     var testing by rememberSaveable { mutableStateOf(false) }
+    var confirmRemove by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -97,7 +105,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Conectar ao PC") },
+                title = { Text(if (adding) "Adicionar PC" else "Conectar ao PC") },
                 navigationIcon = {
                     if (canGoBack) {
                         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
@@ -176,6 +184,29 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Testar e salvar")
+            }
+
+            if (onRemove != null) {
+                OutlinedButton(
+                    onClick = { confirmRemove = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Remover ${settings.displayName} do app", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (confirmRemove && onRemove != null) {
+                AlertDialog(
+                    onDismissRequest = { confirmRemove = false },
+                    title = { Text("Remover ${settings.displayName}?") },
+                    text = { Text("O app esquece este PC. Para usar de novo, leia o QR code outra vez.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmRemove = false
+                            onRemove()
+                        }) { Text("Remover") }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancelar") } },
+                )
             }
 
             Spacer(Modifier.height(8.dp))

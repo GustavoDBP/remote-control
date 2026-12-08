@@ -407,6 +407,10 @@ void CountNals(const std::string& d, int* sps, int* pps, int* idr) {
 std::mutex g_outMu;
 std::atomic<bool> g_quit{false};
 std::atomic<bool> g_wantKey{true};
+// Quadros mandados e confirmados pelo app (modo "ack"). Limita quantos ficam a caminho.
+std::atomic<bool> g_ackMode{false};
+std::atomic<uint32_t> g_sentFrames{0};
+std::atomic<uint32_t> g_ackedFrames{0};
 
 bool WriteAll(HANDLE h, const void* data, size_t len) {
   const char* p = static_cast<const char*>(data);
@@ -442,7 +446,7 @@ void SendVideo(const EncodedFrame& f) {
   h.push_back(f.key ? 1 : 0);
   uint64_t us = (uint64_t)(f.pts100ns / 10);
   for (int s = 56; s >= 0; s -= 8) h.push_back((char)((us >> s) & 0xff));
-  SendMsg(stream::kVideo, h, f.data);
+  if (SendMsg(stream::kVideo, h, f.data)) ++g_sentFrames;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -621,6 +625,12 @@ void InputLoop() {
       case stream::kPing:
         SendMsg(stream::kPong, "", std::string(payload.begin(), payload.end()));
         break;
+      case stream::kAck:
+        if (payload.size() >= 4) {
+          g_ackedFrames = ((uint32_t)payload[0] << 24) | ((uint32_t)payload[1] << 16) | ((uint32_t)payload[2] << 8) |
+                          (uint32_t)payload[3];
+        }
+        break;
       default:
         inj.Handle(hdr[0], payload);
     }
@@ -670,12 +680,19 @@ void VideoSession(HDESK desk, std::wstring name, Params prm) {
         auto lastEncode = start - std::chrono::seconds(10);
         auto lastDeskCheck = start;
         const auto interval = std::chrono::microseconds(1000000 / prm.fps);
+        // Quadros que podem estar a caminho ao mesmo tempo (~1/3 de segundo de vídeo).
+        const uint32_t window = (uint32_t)std::max(4, prm.fps / 3);
         int failures = 0;
         while (!g_quit) {
           auto t0 = Clock::now();
           if (t0 - lastDeskCheck > std::chrono::milliseconds(250)) {
             lastDeskCheck = t0;
             if (InputDesktopName() != name || cap.SizeChanged()) break;
+          }
+          if (g_ackMode && g_sentFrames - g_ackedFrames >= window) {
+            // Rede lenta: espera o app receber o que já foi. Assim o atraso não acumula.
+            Sleep(5);
+            continue;
           }
           if (!cap.Grab()) {
             if (++failures > 10) break;  // o desktop deve ter mudado
@@ -711,7 +728,8 @@ void VideoSession(HDESK desk, std::wstring name, Params prm) {
 
 }  // namespace
 
-int RunStreamHelper(int maxWidth, int fps, int kbps) {
+int RunStreamHelper(int maxWidth, int fps, int kbps, bool ack) {
+  g_ackMode = ack;
   Params prm;
   prm.maxWidth = std::clamp(maxWidth, 320, 3840);
   prm.fps = std::clamp(fps, 5, 60);

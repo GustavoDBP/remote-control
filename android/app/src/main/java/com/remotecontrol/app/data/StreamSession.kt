@@ -8,9 +8,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.OutputStream
 import java.net.ConnectException
-import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
-import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
@@ -22,8 +20,8 @@ import kotlin.concurrent.thread
  * O protocolo está descrito em windows/src/stream.h.
  */
 class StreamSession(
-    private val host: String,
-    val port: Int,
+    /** Abre a conexão com o PC (direta ou pela nuvem). Chamado na thread de leitura. */
+    private val opener: () -> Conn,
     private val hello: String,
     private val listener: Listener,
 ) {
@@ -38,7 +36,11 @@ class StreamSession(
         fun onClosed()
     }
 
-    @Volatile private var socket: Socket? = null
+    @Volatile private var conn: Conn? = null
+
+    /** true = o vídeo está passando pela nuvem. */
+    @Volatile var viaRelay = false
+        private set
     @Volatile private var closed = false
     @Volatile private var serverError = false
     private val queue = LinkedBlockingQueue<ByteArray>()
@@ -50,7 +52,7 @@ class StreamSession(
     fun close() {
         closed = true
         queue.offer(ByteArray(0))
-        runCatching { socket?.close() }
+        runCatching { conn?.close() }
     }
 
     // ---- app -> PC ----
@@ -96,19 +98,21 @@ class StreamSession(
 
     private fun readLoop() {
         try {
-            val s = Socket()
-            socket = s
-            s.tcpNoDelay = true
-            s.receiveBufferSize = 512 * 1024
-            s.connect(InetSocketAddress(host, port), 5000)
-            s.soTimeout = 15000
-            if (closed) return
-            val out = BufferedOutputStream(s.getOutputStream())
+            val c = opener()
+            conn = c
+            viaRelay = c.viaRelay
+            if (closed) {
+                c.close()
+                return
+            }
+            c.setReadTimeout(15000)
+            val out = BufferedOutputStream(c.output, 16 * 1024)
             out.write(hello.toByteArray(Charsets.UTF_8))
             out.flush()
             thread(name = "rc-stream-write", isDaemon = true) { writeLoop(out) }
 
-            val input = DataInputStream(BufferedInputStream(s.getInputStream(), 256 * 1024))
+            val input = DataInputStream(BufferedInputStream(c.input, 256 * 1024))
+            var frames = 0
             while (!closed) {
                 val type = input.readUnsignedByte()
                 val len = input.readInt()
@@ -119,6 +123,9 @@ class StreamSession(
                     VIDEO -> if (len > 9) {
                         val key = (body[0].toInt() and 1) == 1
                         val pts = ByteBuffer.wrap(body, 1, 8).long
+                        // Avisa o PC que chegou: ele segura quadros novos se muitos estiverem a caminho.
+                        frames++
+                        send(ACK, byteArrayOf((frames ushr 24).toByte(), (frames ushr 16).toByte(), (frames ushr 8).toByte(), frames.toByte()))
                         listener.onFrame(body.copyOfRange(9, len), key, pts)
                     }
                     INFO -> {
@@ -177,8 +184,9 @@ class StreamSession(
     }
 
     private fun friendly(e: Exception): String = when (e) {
+        is RcException -> e.message ?: "Sem conexão com o PC."
         is ConnectException ->
-            "Não consegui conectar na porta $port do PC. Atualize o programa do PC (versão nova) e confira o firewall."
+            "Não consegui abrir a tela do PC. Atualize o programa do PC (versão nova) e confira o firewall."
         is NoRouteToHostException -> "PC fora do ar (desligado, dormindo ou em outra rede)."
         is SocketTimeoutException -> "O PC parou de responder."
         is EOFException -> "O PC fechou a conexão."
@@ -198,6 +206,7 @@ class StreamSession(
         private const val TEXT = 6
         private const val KEYFRAME = 7
         private const val PING = 8
+        private const val ACK = 9
     }
 }
 

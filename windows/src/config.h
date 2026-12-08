@@ -33,6 +33,16 @@ struct UnlockOptions {
   std::string wake_key = "space";    // tecla que tira a cortina: space, ctrl, enter, esc, none
 };
 
+// Ponte na nuvem: o PC fica conectado nela e o celular chega no PC de qualquer rede.
+// Sem "relay" no config.json vale o endereço padrão (kDefaultRelayUrl).
+struct RelayOptions {
+  bool enabled = true;
+  std::string url;    // wss://...
+  std::string token;  // só se a ponte exigir (variável RELAY_TOKEN no servidor)
+};
+
+extern const char kDefaultRelayUrl[];
+
 // PIN de um usuário do Windows, cifrado com DPAPI (base64).
 struct UserSecrets {
   std::string name;
@@ -48,6 +58,7 @@ struct Config {
   int shutdown_delay_seconds = 5;
   bool auto_update = false;  // instala versões novas sozinho
   UnlockOptions unlock;
+  RelayOptions relay;
   std::vector<AppEntry> apps;
   std::vector<TrackedProcess> tracked;
 };

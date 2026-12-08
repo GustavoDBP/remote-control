@@ -16,6 +16,7 @@
 
 #include "../third_party/qrcodegen.hpp"
 #include "config.h"
+#include "relay.h"
 #include "service.h"
 #include "session.h"
 #include "setup.h"
@@ -64,7 +65,7 @@ enum class SvcLook { kBad, kGood, kWarn };
 SvcLook g_svcLook = SvcLook::kBad;
 
 struct Controls {
-  HWND svcStatus, install, uninstall, netWarn, netFix, qr, addr, port, key, version, update, autoUpdate;
+  HWND svcStatus, install, uninstall, netWarn, netFix, qr, addr, port, key, relay, version, update, autoUpdate;
   HWND users;
   HWND apps, procs, log;
 } c{};
@@ -609,10 +610,19 @@ void RefreshStatus() {
     ShowWindow(c.netWarn, SW_HIDE);
     ShowWindow(c.netFix, SW_HIDE);
   } else {
-    SetText(c.netWarn, "A rede \"" + pub[0] + "\" está como Pública. O firewall bloqueia o celular nela.");
+    SetText(c.netWarn, "A rede \"" + pub[0] + "\" está como Pública. O firewall bloqueia a conexão direta (pela nuvem funciona).");
     ShowWindow(c.netWarn, SW_SHOW);
     ShowWindow(c.netFix, SW_SHOW);
   }
+
+  RelayState rs = ReadRelayState();
+  std::string relay;
+  if (!installed || state != "rodando") relay = "Nuvem: o serviço precisa estar rodando.";
+  else if (rs.state == "online") relay = "Nuvem: conectado. O celular acha o PC de qualquer rede.";
+  else if (rs.state == "off") relay = "Nuvem: desligada.";
+  else if (rs.state == "offline") relay = "Nuvem: sem conexão" + (rs.error.empty() ? std::string(".") : " (" + rs.error + ").");
+  else relay = "Nuvem: conectando…";
+  SetText(c.relay, relay);
 
   UpdatePairing();
 }
@@ -775,7 +785,7 @@ void BuildConnectPage(HWND p) {
   c.qr = Ctl(p, kQrClass, L"", 0, 10, 156, 260, 260);
   Label(p,
         L"1. Instale o app Remote Control no celular.\n2. Toque em \"Ler QR code\" e aponte para o código.\n\n"
-        L"O celular precisa estar na mesma rede Wi-Fi do PC.",
+        L"Funciona de qualquer rede. No mesmo Wi-Fi a conexão é direta; fora de casa, passa pela nuvem.",
         290, 156, 305, 80);
   Label(p, L"Endereço:", 290, 251, 70, 20);
   c.addr = Edit(p, L"", 365, 248, 230, 24, 0, ES_READONLY);
@@ -785,8 +795,7 @@ void BuildConnectPage(HWND p) {
   c.key = Edit(p, L"", 365, 312, 230, 24, 0, ES_READONLY);
   Button(p, L"Copiar chave", 365, 344, 112, 28, IDC_COPYKEY);
   Button(p, L"Nova chave", 483, 344, 112, 28, IDC_NEWKEY);
-  Label(p, L"Fora de casa: instale o Tailscale no PC e no celular. O endereço do Tailscale entra no QR code.", 290,
-        384, 305, 40);
+  c.relay = Label(p, L"", 290, 384, 305, 40);
   c.version = Label(p, W(std::string("Versão ") + RC_VERSION), 10, 440, 230, 20);
   c.update = Button(p, L"Buscar atualizações", 245, 434, 180, 30, IDC_UPDATE);
   c.autoUpdate = Ctl(p, L"BUTTON", L"Atualizar sozinho", WS_TABSTOP | BS_AUTOCHECKBOX, 440, 439, 160, 22,

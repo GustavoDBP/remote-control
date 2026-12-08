@@ -16,6 +16,7 @@
 #include "updater.h"
 #include "util.h"
 #include "version.h"
+#include "relay.h"
 #include "stream.h"
 
 namespace rc {
@@ -83,6 +84,8 @@ int RunServer(HANDLE stopEvent, bool service) {
   StartMonitor(&store);
   StreamServer stream(&store);
   if (!stream.Start(&err)) Log("Streaming desligado: " + err);
+  RelayClient relay(&store);
+  relay.Start();
   if (service) {
     RefreshFirewall();
     // O login agora é só por PIN: tira o módulo da tela de login e as senhas das versões anteriores.
@@ -97,6 +100,7 @@ int RunServer(HANDLE stopEvent, bool service) {
   AddEvent("service", "Remote Control parando");
   StopUpdateChecker();
   StopMonitor();
+  relay.Stop();
   stream.Stop();
   server.Stop();
   return 0;

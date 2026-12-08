@@ -1,14 +1,19 @@
 package com.remotecontrol.app.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.remotecontrol.app.data.AppUpdate
+import com.remotecontrol.app.data.Connector
 import com.remotecontrol.app.data.EventItem
 import com.remotecontrol.app.data.Prefs
 import com.remotecontrol.app.data.ProcessInfo
 import com.remotecontrol.app.data.RcClient
 import com.remotecontrol.app.data.RcException
+import com.remotecontrol.app.data.Route
 import com.remotecontrol.app.data.Settings
 import com.remotecontrol.app.data.Status
 import com.remotecontrol.app.data.Updater
@@ -19,6 +24,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,6 +47,8 @@ data class UiState(
     val appUpdate: AppUpdate? = null,
     val updatingApp: Boolean = false,
     val checkingUpdates: Boolean = false,
+    /** Caminho até o PC: rede local (direto) ou nuvem. */
+    val route: Route? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -52,12 +60,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<String> = _messages
 
     private var client: RcClient? = null
+    private var connector: Connector? = null
+    private var routeWatch: Job? = null
     private var polling: Job? = null
+    private var idleStop: Job? = null
+    private var foreground = false
+
+    // Troca de rede (Wi-Fi <-> dados): testa de novo a conexão direta e reconecta na nuvem.
+    private val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private var currentNetwork: Network? = null
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            val changed = currentNetwork != null && currentNetwork != network
+            currentNetwork = network
+            if (changed) connector?.networkChanged()
+        }
+
+        override fun onLost(network: Network) {
+            if (network == currentNetwork) {
+                currentNetwork = null
+                connector?.networkChanged()
+            }
+        }
+    }
 
     init {
         val s = prefs.load()
         _state.update { it.copy(settings = s, showSettings = !s.configured) }
         buildClient(s)
+        runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
         viewModelScope.launch {
             // Olha em silêncio se há versão nova do app.
             runCatching { Updater.check() }.onSuccess { up -> _state.update { it.copy(appUpdate = up) } }
@@ -128,13 +159,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runAction("unlock", if (user != null) "Entrando como ${user.displayName}" else "Fazendo login", user?.sid.orEmpty())
 
     private fun buildClient(s: Settings) {
-        client = if (s.configured) RcClient(s.host, s.port, s.key) else null
+        useConnector(if (s.configured) Connector(s) else null, s.key)
+    }
+
+    private fun useConnector(c: Connector?, key: String) {
+        if (connector !== c) connector?.shutdown()
+        connector = c
+        client = c?.let { RcClient(it, key) }
+        routeWatch?.cancel()
+        routeWatch = c?.let { conn ->
+            viewModelScope.launch { conn.route.collectLatest { r -> _state.update { it.copy(route = r) } } }
+        }
+        if (foreground) c?.start()
+    }
+
+    override fun onCleared() {
+        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        connector?.shutdown()
     }
 
     fun setForeground(foreground: Boolean) {
+        this.foreground = foreground
         polling?.cancel()
         polling = null
-        if (!foreground) return
+        idleStop?.cancel()
+        if (!foreground) {
+            // Fora da tela por um minuto: solta a nuvem (volta rápido se o usuário voltar antes).
+            idleStop = viewModelScope.launch {
+                delay(60_000)
+                connector?.stop()
+            }
+            return
+        }
+        connector?.start()
         polling = viewModelScope.launch {
             while (isActive) {
                 refreshOnce()
@@ -243,41 +300,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Testa a conexão com os dados digitados e salva se der certo. */
-    fun saveSettings(host: String, port: Int, key: String, onDone: (Boolean) -> Unit) =
-        pair(listOf(host.trim()), port, key, onDone)
+    /** Testa a conexão com os dados digitados e salva se der certo. Sem endereço: só pela nuvem. */
+    fun saveSettings(host: String, port: Int, key: String, useRelay: Boolean, onDone: (Boolean) -> Unit) {
+        val cur = _state.value.settings
+        pair(listOf(host.trim()).filter { it.isNotEmpty() }, port, key, useRelay, cur.relayUrl, cur.relayToken, onDone)
+    }
 
     /**
-     * Tenta cada endereço (o QR code do PC traz todos) e salva o primeiro que responder.
-     * Endereços da rede de casa vêm antes dos do Tailscale.
+     * Testa os endereços do QR code (rede local) e a nuvem ao mesmo tempo, e salva se o PC responder.
      */
-    fun pair(hosts: List<String>, port: Int, key: String, onDone: (Boolean) -> Unit) {
+    fun pair(
+        hosts: List<String>,
+        port: Int,
+        key: String,
+        relayEnabled: Boolean,
+        relayUrl: String,
+        relayToken: String,
+        onDone: (Boolean) -> Unit,
+    ) {
         viewModelScope.launch {
-            var lastError: String? = null
             val ordered = hosts.filter { it.isNotBlank() }.sortedBy { if (isPrivateLan(it)) 0 else 1 }
-            for (host in ordered) {
-                val test = RcClient(host, port, key)
-                try {
-                    val status = test.status()
-                    val s = _state.value.settings.copy(host = host, port = port, key = key.trim())
-                    prefs.save(s)
-                    client = test
-                    _state.update {
-                        it.copy(settings = s, status = status, online = true, error = null, showSettings = false)
-                    }
-                    rememberWakeInfo(status)
-                    _messages.emit("Conectado a ${status.hostname}.")
-                    onDone(true)
-                    return@launch
-                } catch (e: Exception) {
-                    lastError = e.message
-                }
-            }
-            _messages.emit(
-                if (ordered.size > 1) "Nenhum endereço do PC respondeu. O celular está no mesmo Wi-Fi? ($lastError)"
-                else lastError ?: "Erro",
+            val candidate = _state.value.settings.copy(
+                host = ordered.firstOrNull().orEmpty(),
+                port = port,
+                key = key.trim(),
+                relayEnabled = relayEnabled,
+                relayUrl = relayUrl.ifBlank { Settings.DEFAULT_RELAY_URL },
+                relayToken = relayToken,
             )
-            onDone(false)
+            if (!candidate.configured) {
+                _messages.emit("Digite o endereço do PC ou leia o QR code.")
+                onDone(false)
+                return@launch
+            }
+            val test = Connector(candidate, ordered)
+            test.start()
+            try {
+                val status = RcClient(test, candidate.key).status()
+                // Guarda o endereço local que respondeu (se for pela nuvem, fica o primeiro do QR code).
+                val s = candidate.copy(host = test.lanHost ?: candidate.host)
+                prefs.save(s)
+                _state.update {
+                    it.copy(settings = s, status = status, online = true, error = null, showSettings = false)
+                }
+                useConnector(test, s.key)
+                rememberWakeInfo(status)
+                _messages.emit("Conectado a ${status.hostname}" + if (test.route.value == Route.RELAY) " pela nuvem." else ".")
+                onDone(true)
+            } catch (e: Exception) {
+                test.shutdown()
+                _messages.emit(e.message ?: "Erro")
+                onDone(false)
+            }
         }
     }
 

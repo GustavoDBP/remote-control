@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Saber quando o celular troca de rede (Wi-Fi <-> dados) para escolher entre conexão direta e nuvem. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Para instalar as atualizações do app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

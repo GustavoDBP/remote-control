@@ -45,7 +45,9 @@ fun App(vm: MainViewModel) {
             snackbar = snackbar,
             onBack = { vm.openSettings(false) },
             onSave = vm::saveSettings,
-            onPair = vm::pair,
+            onPair = { info, done ->
+                vm.pair(info.hosts, info.port, info.key, info.relayEnabled, info.relayUrl, info.relayToken, done)
+            },
             appVersion = com.remotecontrol.app.data.Updater.currentVersion,
             pcVersion = state.status?.version,
             checkingUpdates = state.checkingUpdates,

@@ -132,7 +132,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   if (cmd == "--lock") return RunLockHelper();
   if (cmd == "--wake") return RunWakeHelper();
   if (cmd == "--stream" && args.size() >= 4) {
-    return RunStreamHelper(std::atoi(args[1].c_str()), std::atoi(args[2].c_str()), std::atoi(args[3].c_str()));
+    bool ack = args.size() >= 5 && args[4] == "1";
+    return RunStreamHelper(std::atoi(args[1].c_str()), std::atoi(args[2].c_str()), std::atoi(args[3].c_str()), ack);
   }
   if (cmd == "--screenshot" && args.size() >= 4) {
     return RunScreenshotHelper(std::atoi(args[1].c_str()), std::atoi(args[2].c_str()), Wide(args[3]));

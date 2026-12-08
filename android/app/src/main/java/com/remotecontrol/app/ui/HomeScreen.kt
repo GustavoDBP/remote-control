@@ -230,6 +230,13 @@ private fun StatusCard(state: UiState, onWake: () -> Unit) {
                 Text("• ligado há ${formatUptime(s.uptimeSeconds)}", style = MaterialTheme.typography.bodyMedium)
             }
         }
+        if (state.online == true && state.route != null) {
+            Text(
+                if (state.route == com.remotecontrol.app.data.Route.RELAY) "Conectado pela nuvem" else "Conectado pela rede local",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (state.online == false) {
             state.error?.let {
                 Spacer(Modifier.height(4.dp))

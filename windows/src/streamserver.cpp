@@ -86,6 +86,9 @@ std::string PeerIp(const sockaddr_storage& a) {
   return buf;
 }
 
+// Pela nuvem, a conexão chega do próprio PC (127.0.0.1).
+std::string PeerLabel(const std::string& ip) { return ip == "127.0.0.1" ? "celular (pela nuvem)" : ip; }
+
 void Serve(SOCKET s, std::string ip) {
   SetTimeouts(s, 8000, 8000);
   Config cfg = S().store->Get();
@@ -120,7 +123,10 @@ void Serve(SOCKET s, std::string ip) {
   }
 
   int maxWidth = num("max", 1280), fps = num("fps", 20), kbps = num("kbps", 4000);
-  std::wstring args = L"--stream " + std::to_wstring(maxWidth) + L" " + std::to_wstring(fps) + L" " + std::to_wstring(kbps);
+  // ack = o app confirma cada quadro recebido; o PC segura os próximos se muitos estiverem a caminho.
+  int ack = num("ack", 0) ? 1 : 0;
+  std::wstring args = L"--stream " + std::to_wstring(maxWidth) + L" " + std::to_wstring(fps) + L" " +
+                      std::to_wstring(kbps) + L" " + std::to_wstring(ack);
   PipedProcess proc;
   std::string err;
   bool asSystem = IsLocalSystem();
@@ -134,7 +140,7 @@ void Serve(SOCKET s, std::string ip) {
     SendError(s, "Não consegui abrir a tela do PC: " + err);
     Log("Streaming: " + err);
   } else {
-    AddEvent("remote", "Acesso remoto aberto por " + ip);
+    AddEvent("remote", "Acesso remoto aberto por " + PeerLabel(ip));
     auto started = std::chrono::steady_clock::now();
     BOOL one = TRUE;
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
@@ -171,7 +177,7 @@ void Serve(SOCKET s, std::string ip) {
     GetExitCodeProcess(proc.process, &code);
     proc.Close();
     long secs = (long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
-    AddEvent("remote", "Acesso remoto de " + ip + " encerrado (" + std::to_string(secs) + " s)");
+    AddEvent("remote", "Acesso remoto de " + PeerLabel(ip) + " encerrado (" + std::to_string(secs) + " s)");
   }
 
   {

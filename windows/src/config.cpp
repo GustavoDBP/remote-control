@@ -44,6 +44,8 @@ bool EnsureDataDir(std::string* error) {
   return true;
 }
 
+const char kDefaultRelayUrl[] = "wss://RELAY_HOST_PLACEHOLDER";
+
 json DefaultConfigJson() {
   json j;
   j["port"] = 8765;
@@ -136,6 +138,14 @@ Config ParseConfig(const json& j) {
     c.unlock.key_delay_ms = u.value("key_delay_ms", c.unlock.key_delay_ms);
     c.unlock.press_enter = u.value("press_enter", c.unlock.press_enter);
     c.unlock.wake_key = u.value("wake_key", c.unlock.wake_key);
+  }
+  c.relay.url = kDefaultRelayUrl;
+  if (j.contains("relay") && j["relay"].is_object()) {
+    const auto& r = j["relay"];
+    c.relay.enabled = r.value("enabled", c.relay.enabled);
+    std::string url = r.value("url", std::string());
+    if (!url.empty()) c.relay.url = url;
+    c.relay.token = r.value("token", std::string());
   }
   if (j.contains("apps") && j["apps"].is_array()) {
     for (const auto& a : j["apps"]) {

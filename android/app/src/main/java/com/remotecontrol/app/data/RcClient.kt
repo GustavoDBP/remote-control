@@ -3,12 +3,11 @@ package com.remotecontrol.app.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.BufferedOutputStream
 import java.io.IOException
 import java.net.ConnectException
-import java.net.HttpURLConnection
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
-import java.net.URL
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -23,9 +22,7 @@ class RcException(message: String, val offline: Boolean = false) : Exception(mes
  * Cada pedido vai assinado com HMAC-SHA256 usando a chave de pareamento. A chave nunca é enviada.
  * Texto assinado: MÉTODO \n CAMINHO \n TIMESTAMP \n NONCE \n SHA256(corpo) em hex.
  */
-class RcClient(host: String, private val port: Int, key: String) {
-    private val host = host.trim()
-    private val base = "http://${this.host}:$port"
+class RcClient(private val connector: Connector, key: String) {
     private val keyBytes = normalizeKey(key).toByteArray(Charsets.UTF_8)
     private val random = SecureRandom()
 
@@ -55,8 +52,8 @@ class RcClient(host: String, private val port: Int, key: String) {
         signedRaw("GET", "/api/screen", "?max=$maxWidth&q=$quality")
 
     /**
-     * Abre o streaming da tela (porta da API + 1). A primeira linha vai assinada como os outros pedidos,
-     * com método "STREAM" e caminho "/stream". Devolve a sessão ainda parada: chame start().
+     * Abre o streaming da tela (porta da API + 1, ou o canal 1 da nuvem). A primeira linha vai assinada como
+     * os outros pedidos, com método "STREAM" e caminho "/stream". Devolve a sessão ainda parada: chame start().
      */
     suspend fun openStream(maxWidth: Int, fps: Int, kbps: Int, listener: StreamSession.Listener): StreamSession =
         withContext(Dispatchers.IO) {
@@ -66,9 +63,9 @@ class RcClient(host: String, private val port: Int, key: String) {
             val canonical = listOf("STREAM", "/stream", ts, nonce, sha256(ByteArray(0)).toHex()).joinToString("\n")
             val hello = JSONObject()
                 .put("ts", ts).put("nonce", nonce).put("sig", hmac(canonical).toHex())
-                .put("max", maxWidth).put("fps", fps).put("kbps", kbps)
+                .put("max", maxWidth).put("fps", fps).put("kbps", kbps).put("ack", 1)
                 .toString() + "\n"
-            StreamSession(host, port + 1, hello, listener)
+            StreamSession({ connector.open(1) }, hello, listener)
         }
 
     suspend fun command(text: String): ActionResult =
@@ -109,31 +106,35 @@ class RcClient(host: String, private val port: Int, key: String) {
         return runCatching { JSONObject(text) }.getOrElse { JSONObject() }
     }
 
-    /** Faz o pedido e devolve o corpo da resposta. A assinatura cobre o caminho, não a query. */
+    /**
+     * Faz o pedido HTTP pelo caminho que o [connector] escolher (direto ou nuvem) e devolve o corpo.
+     * A assinatura cobre o caminho, não a query.
+     */
     private fun request(method: String, path: String, query: String, body: JSONObject?, signed: Boolean): ByteArray {
         val bytes = body?.toString()?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
-        val conn = (URL(base + path + query).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 4000
-            readTimeout = 45000  // desbloquear leva alguns segundos
-        }
+        var conn: Conn? = null
         try {
+            conn = connector.open(0)
+            conn.setReadTimeout(45000)  // desbloquear leva alguns segundos
+            val head = StringBuilder()
+            head.append(method).append(' ').append(path).append(query).append(" HTTP/1.1\r\n")
+            head.append("Host: pc\r\nConnection: close\r\nContent-Length: ").append(bytes.size).append("\r\n")
+            if (method == "POST") head.append("Content-Type: application/json; charset=utf-8\r\n")
             if (signed) {
                 val ts = (nowSeconds() + (clockOffset ?: 0)).toString()
                 val nonce = ByteArray(16).also { random.nextBytes(it) }.toHex()
                 val canonical = listOf(method, path, ts, nonce, sha256(bytes).toHex()).joinToString("\n")
-                conn.setRequestProperty("X-RC-Time", ts)
-                conn.setRequestProperty("X-RC-Nonce", nonce)
-                conn.setRequestProperty("X-RC-Signature", hmac(canonical).toHex())
+                head.append("X-RC-Time: ").append(ts).append("\r\n")
+                head.append("X-RC-Nonce: ").append(nonce).append("\r\n")
+                head.append("X-RC-Signature: ").append(hmac(canonical).toHex()).append("\r\n")
             }
-            if (method == "POST") {
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                conn.outputStream.use { it.write(bytes) }
-            }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val data = stream?.use { it.readBytes() } ?: ByteArray(0)
+            head.append("\r\n")
+            val out = BufferedOutputStream(conn.output, 16 * 1024)
+            out.write(head.toString().toByteArray(Charsets.UTF_8))
+            out.write(bytes)
+            out.flush()
+
+            val (code, data) = HttpResponse.read(conn.input)
             if (code !in 200..299) {
                 val json = runCatching { JSONObject(String(data, Charsets.UTF_8)) }.getOrElse { JSONObject() }
                 if (code == 401) throw AuthException(json.optString("message", "Chave recusada pelo PC."))
@@ -155,7 +156,7 @@ class RcClient(host: String, private val port: Int, key: String) {
         } catch (e: IOException) {
             throw RcException("Falha de rede: ${e.message}", offline = true)
         } finally {
-            conn.disconnect()
+            conn?.close()
         }
     }
 

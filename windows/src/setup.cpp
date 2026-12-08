@@ -7,6 +7,7 @@
 #include <shobjidl.h>
 
 #include <algorithm>
+#include <cctype>
 
 #include "config.h"
 #include "crypto.h"
@@ -197,8 +198,27 @@ std::string PairingUri() {
   Config cfg = ParseConfig(j);
   std::string hosts;
   for (const auto& ip : LocalAddresses()) hosts += (hosts.empty() ? "" : ",") + ip;
-  return "remotecontrol://pair?h=" + hosts + "&p=" + std::to_string(cfg.port) + "&k=" + cfg.key +
-         "&n=" + Hostname();
+  auto enc = [](const std::string& v) {
+    std::string out;
+    const char* hex = "0123456789ABCDEF";
+    for (unsigned char ch : v) {
+      if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+        out.push_back((char)ch);
+      } else {
+        out += '%';
+        out += hex[ch >> 4];
+        out += hex[ch & 15];
+      }
+    }
+    return out;
+  };
+  std::string uri = "remotecontrol://pair?h=" + hosts + "&p=" + std::to_string(cfg.port) + "&k=" + cfg.key +
+                    "&n=" + enc(Hostname());
+  // Ponte na nuvem: só entra no QR se não for a padrão (o app já conhece a padrão).
+  if (cfg.relay.enabled && cfg.relay.url != kDefaultRelayUrl) uri += "&r=" + enc(cfg.relay.url);
+  if (cfg.relay.enabled && !cfg.relay.token.empty()) uri += "&t=" + enc(cfg.relay.token);
+  if (!cfg.relay.enabled) uri += "&r=off";
+  return uri;
 }
 
 std::vector<std::string> PublicNetworks() {

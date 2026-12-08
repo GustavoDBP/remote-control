@@ -45,6 +45,31 @@ jobs:
           $p = Start-Process -FilePath build/Release/RemoteControl.exe -ArgumentList 'stream-test','stream-test.h264','3' -Wait -PassThru -NoNewWindow
           Get-Content stream-test.h264.txt
           exit $p.ExitCode
+      # Ponte local + programa do PC + celular de mentira (relay/e2e.js): API e vídeo pelo túnel.
+      - name: Testar a nuvem
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cd relay
+          npm ci --no-audit --no-fund
+          node test.js
+          $env:PORT = '8090'
+          $relay = Start-Process -FilePath node -ArgumentList 'server.js' -PassThru -NoNewWindow -RedirectStandardOutput ../relay.log
+          cd ..
+          $dir = 'C:\ProgramData\RemoteControl'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $key = 'TEST-KEY1-ABCD-EFGH'
+          '{"port":8765,"bind":"0.0.0.0","key":"' + $key + '","relay":{"enabled":true,"url":"ws://127.0.0.1:8090"}}' | Set-Content -Encoding utf8NoBOM "$dir\config.json"
+          $pc = Start-Process -FilePath build/Release/RemoteControl.exe -ArgumentList 'run' -PassThru
+          Start-Sleep -Seconds 3
+          node relay/e2e.js ws://127.0.0.1:8090 $key 4
+          $code = $LASTEXITCODE
+          Get-Content relay.log
+          if (Test-Path "$dir\relay-state.json") { Get-Content "$dir\relay-state.json" }
+          Get-ChildItem $dir -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 30 }
+          Stop-Process -Id $pc.Id -Force -ErrorAction SilentlyContinue
+          Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
+          exit $code
       - uses: actions/upload-artifact@v4
         with:
           name: RemoteControl-windows

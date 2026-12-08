@@ -26,6 +26,7 @@ add_executable(RemoteControl WIN32
   src/gui.cpp
   src/helpers.cpp
   src/log.cpp
+  src/relay.cpp
   src/server.cpp
   src/service.cpp
   src/session.cpp

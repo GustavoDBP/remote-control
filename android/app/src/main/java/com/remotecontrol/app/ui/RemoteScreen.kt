@@ -191,7 +191,8 @@ fun RemoteScreen(state: UiState, vm: MainViewModel, onLogin: () -> Unit, onClose
             delay(1000)
             val f = sink.frames.getAndSet(0)
             val kb = sink.bytes.getAndSet(0) * 8 / 1000
-            stats = if (f > 0) "$f qps · ${if (kb >= 1000) "%.1f Mb/s".format(kb / 1000.0) else "$kb kb/s"}" else ""
+            val via = if (sink.session?.viaRelay == true) " · nuvem" else " · rede local"
+            stats = if (f > 0) "$f qps · ${if (kb >= 1000) "%.1f Mb/s".format(kb / 1000.0) else "$kb kb/s"}$via" else ""
         }
     }
 

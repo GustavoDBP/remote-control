@@ -2,6 +2,7 @@ package com.remotecontrol.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.remotecontrol.app.data.PairInfo
 import com.remotecontrol.app.data.Settings
 import com.remotecontrol.app.data.parsePairUri
 import kotlinx.coroutines.launch
@@ -52,8 +56,8 @@ fun SettingsScreen(
     canGoBack: Boolean,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
-    onSave: (host: String, port: Int, key: String, onDone: (Boolean) -> Unit) -> Unit,
-    onPair: (hosts: List<String>, port: Int, key: String, onDone: (Boolean) -> Unit) -> Unit,
+    onSave: (host: String, port: Int, key: String, useRelay: Boolean, onDone: (Boolean) -> Unit) -> Unit,
+    onPair: (info: PairInfo, onDone: (Boolean) -> Unit) -> Unit,
     appVersion: String,
     pcVersion: String?,
     checkingUpdates: Boolean,
@@ -62,6 +66,7 @@ fun SettingsScreen(
     var host by rememberSaveable { mutableStateOf(settings.host) }
     var port by rememberSaveable { mutableStateOf(settings.port.toString()) }
     var key by rememberSaveable { mutableStateOf(settings.key) }
+    var useRelay by rememberSaveable { mutableStateOf(settings.relayEnabled) }
     var testing by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -77,11 +82,12 @@ fun SettingsScreen(
                     scope.launch { snackbar.showSnackbar("Este QR code não é do Remote Control.") }
                     return@addOnSuccessListener
                 }
-                host = info.hosts.first()
+                host = info.hosts.firstOrNull().orEmpty()
                 port = info.port.toString()
                 key = info.key
+                useRelay = info.relayEnabled
                 testing = true
-                onPair(info.hosts, info.port, info.key) { testing = false }
+                onPair(info) { testing = false }
             }
             .addOnFailureListener { e ->
                 scope.launch { snackbar.showSnackbar("Não consegui abrir o leitor de QR code: ${e.message}") }
@@ -129,7 +135,7 @@ fun SettingsScreen(
             OutlinedTextField(
                 value = host,
                 onValueChange = { host = it },
-                label = { Text("Endereço do PC (ex.: 192.168.0.10)") },
+                label = { Text(if (useRelay) "Endereço na rede local (opcional)" else "Endereço do PC (ex.: 192.168.0.10)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
@@ -150,21 +156,27 @@ fun SettingsScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 modifier = Modifier.fillMaxWidth(),
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Usar a nuvem", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Acha o PC de qualquer rede, sem IP fixo. No mesmo Wi-Fi a conexão continua direta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = useRelay, onCheckedChange = { useRelay = it })
+            }
             OutlinedButton(
                 onClick = {
                     testing = true
-                    onSave(host, port.toIntOrNull() ?: 8765, key) { testing = false }
+                    onSave(host, port.toIntOrNull() ?: 8765, key, useRelay) { testing = false }
                 },
-                enabled = !testing && host.isNotBlank() && key.isNotBlank(),
+                enabled = !testing && key.isNotBlank() && (host.isNotBlank() || useRelay),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Testar e salvar")
             }
-            Text(
-                "Fora de casa: instale o Tailscale no PC e no celular. O QR code já inclui o endereço do Tailscale.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()

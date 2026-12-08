@@ -56,6 +56,29 @@ jobs:
           path: stream-test.h264*
           if-no-files-found: ignore
 
+  # Confere o vídeo gravado no Windows: decodifica com o ffmpeg e mostra um quadro em ASCII.
+  video-check:
+    name: Conferir o vídeo
+    needs: windows
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: stream-test
+      - name: Decodificar
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          cat stream-test.h264.txt || true
+          ffprobe -v error -count_frames -show_entries stream=codec_name,profile,width,height,nb_read_frames -of compact stream-test.h264
+          ffmpeg -v error -xerror -i stream-test.h264 -f null - && echo "decodificou sem erros"
+          ffmpeg -v error -i stream-test.h264 -vf "select=eq(n\,30),scale=100:38,format=gray" -frames:v 1 -f rawvideo frame.gray
+          python3 -c "
+          d=open('frame.gray','rb').read(); w=100
+          chars=' .:-=+*#%@'
+          for r in range(len(d)//w): print(''.join(chars[d[r*w+c]*len(chars)//256] for c in range(w)))
+          "
+
   android:
     name: App Android
     runs-on: ubuntu-latest

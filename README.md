@@ -34,14 +34,15 @@ O Windows não deixa programas usarem a digital do PC por fora: ela fica presa a
 - Os PINs ficam no PC, cifrados com DPAPI, numa pasta que só administradores leem (`C:\ProgramData\RemoteControl`). O celular nunca envia nem guarda o PIN.
 - Cada pedido do celular vai assinado com HMAC-SHA256 usando a chave de pareamento. A chave não trafega. Pedidos repetidos e com horário errado são recusados. 10 assinaturas erradas em 1 minuto bloqueiam o IP por 5 minutos.
 - O auxiliar só digita se a tela de bloqueio estiver na frente. O PIN nunca cai num programa aberto.
-- A foto da tela (**Ver tela**) também passa por HTTP sem cifra. Para ver a tela fora de casa, use o Tailscale.
+- O vídeo e o controle remoto (**Tela do PC**) usam a porta seguinte (8766), também sem cifra. A conexão só abre com a assinatura da chave de pareamento. Fora de casa, use o Tailscale.
+- Cada acesso remoto aparece nos Eventos: quem abriu e quanto tempo durou.
 - O tráfego não é cifrado (HTTP). Quem estiver na sua rede vê a lista de processos, mas não consegue mandar comandos. Para usar fora de casa, use [Tailscale](https://tailscale.com) em vez de abrir porta no roteador.
 
 ## Instalar no PC
 
 1. Baixe o `RemoteControl.exe` (veja [Compilar](#compilar)).
 2. Abra com dois cliques. O Windows pede permissão de administrador.
-3. Na aba **Conexão**, clique em **Instalar**. O programa vai para `C:\Program Files\RemoteControl`, vira um serviço que inicia com o Windows, libera a porta no firewall e ganha um atalho no menu Iniciar.
+3. Na aba **Conexão**, clique em **Instalar**. O programa vai para `C:\Program Files\RemoteControl`, vira um serviço que inicia com o Windows, libera as portas 8765 e 8766 no firewall e ganha um atalho no menu Iniciar.
 4. Na aba **Usuários**, escolha quem vai entrar pelo celular e clique em **Salvar PIN…**. É o mesmo PIN que você usa na tela de bloqueio.
 5. No celular, abra o app, toque em **Ler QR code do PC** e aponte para o código da aba **Conexão**.
 
@@ -132,7 +133,13 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 
 - **Início:** online/offline, usuário e se a tela está bloqueada, CPU, RAM, tempo ligado, botões de ação, apps e processos acompanhados.
 - **Usuários:** com mais de uma conta no PC, aparece a lista com quem está na tela, quem tem sessão aberta e o botão **Entrar** de cada um. O botão **Fazer login** também pergunta qual usuário.
-- **Ver tela:** mostra a tela do PC, inclusive a de bloqueio, com o cursor do mouse. No modo **Ao vivo** a imagem atualiza a cada segundo. Dois dedos dão zoom; dois toques voltam ao normal. Dá para tocar em **Fazer login** ali mesmo e acompanhar o que acontece.
+- **Tela do PC:** vídeo ao vivo (H.264, até 24 quadros por segundo) da tela do PC, inclusive a de bloqueio, com controle remoto:
+  - **Mouse ligado no celular** (USB ou Bluetooth): mexe o cursor do PC, clica com os três botões e rola.
+  - **Teclado ligado no celular:** digita no PC, inclusive atalhos (Ctrl+C, Alt+Tab, Windows). Vale o layout do PC (ABNT2, por exemplo).
+  - **Dedo, modo touchpad** (padrão): arraste para mover o cursor, toque para clicar, dois dedos para rolar, toque com dois dedos para o clique direito, segure e arraste para arrastar.
+  - **Dedo, modo toque:** o clique cai onde você toca; segure para o clique direito.
+  - Botão de teclado: abre o teclado do celular. Atalhos na barra de baixo: Esc, Tab, Win, Enter, apagar, Alt+Tab.
+  - Qualidade: **Rápida** (960 px), **Normal** (1280 px) ou **Nítida** (1920 px). Em cima aparecem quadros por segundo e a taxa de dados.
 - **Processos:** todos os processos, com busca e ordem por memória ou CPU. Toque para encerrar.
 - **Eventos:** logins, bloqueios, comandos recebidos, apps que abriram ou fecharam.
 - **Ligar o PC:** quando o PC está offline aparece o botão de Wake-on-LAN. O app aprende o MAC na primeira conexão. Precisa estar ativado na BIOS e na placa de rede.
@@ -189,6 +196,12 @@ python tools/rcctl.py --host 192.168.0.10 --key ABCD-EFGH-... status
 python tools/rcctl.py --host 192.168.0.10 --key ABCD-EFGH-... cmd "abre o claude"
 ```
 
+Para testar a captura e o vídeo H.264 no PC (grava 3 segundos e mostra os tempos):
+
+```bash
+RemoteControl stream-test teste.h264 3
+```
+
 ## API
 
 Todas as rotas, menos `/api/ping`, exigem os cabeçalhos `X-RC-Time` (unix, segundos), `X-RC-Nonce` (16 a 64 caracteres aleatórios) e `X-RC-Signature`:
@@ -205,6 +218,7 @@ assinatura = hex(HMAC-SHA256(chave sem traços e em maiúsculas,
 | `GET /api/processes` | Todos os processos (PID, memória, CPU, sessão) |
 | `GET /api/events` | Últimos eventos |
 | `POST /api/action` | `{"action": "unlock\|lock\|shutdown\|restart\|sleep\|hibernate\|cancel_shutdown\|open_app\|close_app\|kill_process\|status\|update_pc\|check_update", "target": "...", "force": false}`. Em `unlock`, `target` é o SID ou o nome do usuário (vazio = quem está na tela de bloqueio). |
+| Porta 8766 (TCP) | Streaming e controle remoto. Protocolo descrito em `windows/src/stream.h` |
 | `GET /api/screen?max=1600&q=70` | Foto da tela em JPEG (`max` = largura máxima, `q` = qualidade). A assinatura cobre só o caminho |
 | `POST /api/command` | `{"text": "abre o claude"}` |
 

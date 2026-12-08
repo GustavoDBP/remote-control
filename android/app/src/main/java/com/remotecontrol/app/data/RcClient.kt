@@ -23,8 +23,9 @@ class RcException(message: String, val offline: Boolean = false) : Exception(mes
  * Cada pedido vai assinado com HMAC-SHA256 usando a chave de pareamento. A chave nunca é enviada.
  * Texto assinado: MÉTODO \n CAMINHO \n TIMESTAMP \n NONCE \n SHA256(corpo) em hex.
  */
-class RcClient(host: String, port: Int, key: String) {
-    private val base = "http://${host.trim()}:$port"
+class RcClient(host: String, private val port: Int, key: String) {
+    private val host = host.trim()
+    private val base = "http://${this.host}:$port"
     private val keyBytes = normalizeKey(key).toByteArray(Charsets.UTF_8)
     private val random = SecureRandom()
 
@@ -52,6 +53,23 @@ class RcClient(host: String, port: Int, key: String) {
     /** Foto da tela do PC (JPEG), no máximo [maxWidth] pixels de largura. */
     suspend fun screen(maxWidth: Int = 1600, quality: Int = 70): ByteArray =
         signedRaw("GET", "/api/screen", "?max=$maxWidth&q=$quality")
+
+    /**
+     * Abre o streaming da tela (porta da API + 1). A primeira linha vai assinada como os outros pedidos,
+     * com método "STREAM" e caminho "/stream". Devolve a sessão ainda parada: chame start().
+     */
+    suspend fun openStream(maxWidth: Int, fps: Int, kbps: Int, listener: StreamSession.Listener): StreamSession =
+        withContext(Dispatchers.IO) {
+            runPing()  // relógio em dia
+            val ts = (nowSeconds() + (clockOffset ?: 0)).toString()
+            val nonce = ByteArray(16).also { random.nextBytes(it) }.toHex()
+            val canonical = listOf("STREAM", "/stream", ts, nonce, sha256(ByteArray(0)).toHex()).joinToString("\n")
+            val hello = JSONObject()
+                .put("ts", ts).put("nonce", nonce).put("sig", hmac(canonical).toHex())
+                .put("max", maxWidth).put("fps", fps).put("kbps", kbps)
+                .toString() + "\n"
+            StreamSession(host, port + 1, hello, listener)
+        }
 
     suspend fun command(text: String): ActionResult =
         result(signed("POST", "/api/command", JSONObject().put("text", text)))

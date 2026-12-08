@@ -142,7 +142,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel) {
     }
     confirm?.let { ConfirmDialog(it) { confirm = null } }
     if (showScreen) {
-        ScreenView(state, vm, onLogin = startLogin, onClose = { showScreen = false })
+        RemoteScreen(state, vm, onLogin = startLogin, onClose = { showScreen = false })
     }
     // Depois da tela do PC, para a escolha de usuário abrir por cima dela.
     if (pickUser) {
@@ -381,7 +381,7 @@ private fun ActionsCard(
             }
         }
         // Funciona mesmo durante um login, para acompanhar o que acontece na tela.
-        ActionButton("Ver tela", Icons.Filled.DesktopWindows, screenEnabled, m.fillMaxWidth(), onClick = onScreen)
+        ActionButton("Tela do PC", Icons.Filled.DesktopWindows, screenEnabled, m.fillMaxWidth(), onClick = onScreen)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton("Suspender", Icons.Filled.Bedtime, enabled, m.weight(1f)) {
                 onConfirm(Confirmation("Suspender o PC?", "O PC vai dormir. Para acordar, use Wake-on-LAN ou o teclado.", "Suspender") {

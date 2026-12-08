@@ -114,9 +114,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updatePc() = runAction("update_pc", "Atualizando o PC")
 
-    /** Foto da tela do PC, para "Ver tela". */
-    suspend fun screenshot(): ByteArray =
-        (client ?: throw RcException("Configure o PC primeiro.")).screen()
+    /** Streaming da tela com controle remoto. */
+    suspend fun openStream(
+        maxWidth: Int,
+        fps: Int,
+        kbps: Int,
+        listener: com.remotecontrol.app.data.StreamSession.Listener,
+    ): com.remotecontrol.app.data.StreamSession =
+        (client ?: throw RcException("Configure o PC primeiro.")).openStream(maxWidth, fps, kbps, listener)
 
     /** Entra no PC como [user] (null = quem estiver na tela de bloqueio). */
     fun unlock(user: com.remotecontrol.app.data.PcUser?) =

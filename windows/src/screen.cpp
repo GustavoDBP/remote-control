@@ -156,9 +156,9 @@ bool CaptureToJpeg(int maxWidth, int quality, std::string* jpeg, std::string* er
   HDC full = CreateCompatibleDC(screen);
   BYTE* fullBits = nullptr;
   HBITMAP fullBmp = makeDib(w, h, &fullBits);
-  HDC small = nullptr;
-  HBITMAP smallBmp = nullptr;
-  BYTE* smallBits = nullptr;
+  HDC scaledDc = nullptr;
+  HBITMAP scaledBmp = nullptr;
+  BYTE* scaledBits = nullptr;
   if (full && fullBmp) {
     HGDIOBJ oldFull = SelectObject(full, fullBmp);
     if (BitBlt(full, 0, 0, w, h, screen, x, y, SRCCOPY | CAPTUREBLT)) {
@@ -167,16 +167,16 @@ bool CaptureToJpeg(int maxWidth, int quality, std::string* jpeg, std::string* er
       const BYTE* outBits = fullBits;
       int outW = w, outH = h;
       if (ow != w) {
-        small = CreateCompatibleDC(screen);
-        smallBmp = makeDib(ow, oh, &smallBits);
-        if (small && smallBmp) {
-          HGDIOBJ oldSmall = SelectObject(small, smallBmp);
-          SetStretchBltMode(small, HALFTONE);
-          SetBrushOrgEx(small, 0, 0, nullptr);
-          StretchBlt(small, 0, 0, ow, oh, full, 0, 0, w, h, SRCCOPY);
+        scaledDc = CreateCompatibleDC(screen);
+        scaledBmp = makeDib(ow, oh, &scaledBits);
+        if (scaledDc && scaledBmp) {
+          HGDIOBJ oldScaled = SelectObject(scaledDc, scaledBmp);
+          SetStretchBltMode(scaledDc, HALFTONE);
+          SetBrushOrgEx(scaledDc, 0, 0, nullptr);
+          StretchBlt(scaledDc, 0, 0, ow, oh, full, 0, 0, w, h, SRCCOPY);
           GdiFlush();
-          SelectObject(small, oldSmall);
-          outBits = smallBits;
+          SelectObject(scaledDc, oldScaled);
+          outBits = scaledBits;
           outW = ow;
           outH = oh;
         }
@@ -190,8 +190,8 @@ bool CaptureToJpeg(int maxWidth, int quality, std::string* jpeg, std::string* er
   } else if (error) {
     *error = "sem memória para a imagem";
   }
-  if (smallBmp) DeleteObject(smallBmp);
-  if (small) DeleteDC(small);
+  if (scaledBmp) DeleteObject(scaledBmp);
+  if (scaledDc) DeleteDC(scaledDc);
   if (fullBmp) DeleteObject(fullBmp);
   if (full) DeleteDC(full);
   ReleaseDC(nullptr, screen);

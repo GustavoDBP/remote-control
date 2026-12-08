@@ -2,6 +2,9 @@
 #include <string>
 #include <vector>
 
+struct IUIAutomationElement;
+struct IUIAutomationCondition;
+
 namespace rc {
 
 // Lê e mexe na tela de bloqueio pelo UI Automation (o mesmo que leitores de tela usam).
@@ -26,11 +29,17 @@ class LogonScreen {
  private:
   struct Elem;
   std::vector<Elem> Snapshot();
+  void Collect(IUIAutomationElement* from, IUIAutomationCondition* all, std::vector<Elem>* out);
   bool Activate(const Elem& e);
+  bool ClickElem(const Elem& e);
   void Release(std::vector<Elem>& list);
 
+  void Note(const std::string& line);
+
   void* uia_ = nullptr;  // IUIAutomation*
+  std::string trace_;    // o que o auxiliar fez, vai para o arquivo de diagnóstico
   bool comInit_ = false;
+  bool windowsNoted_ = false;
 };
 
 }  // namespace rc

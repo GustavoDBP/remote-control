@@ -87,6 +87,14 @@ LogonScreen::LogonScreen() {
   }
 }
 
+void LogonScreen::Note(const std::string& line) {
+  trace_ += IsoTime(UnixNow()) + "  " + line + "\r\n";
+}
+
+static std::string Describe(const std::wstring& name, int type) {
+  return "\"" + Utf8(name) + "\" (tipo " + std::to_string(type) + ")";
+}
+
 LogonScreen::~LogonScreen() {
   if (uia_) static_cast<IUIAutomation*>(uia_)->Release();
   if (comInit_) CoUninitialize();
@@ -99,18 +107,58 @@ void LogonScreen::Release(std::vector<Elem>& list) {
   list.clear();
 }
 
+namespace {
+BOOL CALLBACK CollectWindow(HWND h, LPARAM p) {
+  if (IsWindowVisible(h)) reinterpret_cast<std::vector<HWND>*>(p)->push_back(h);
+  return TRUE;
+}
+}  // namespace
+
 std::vector<LogonScreen::Elem> LogonScreen::Snapshot() {
   std::vector<Elem> out;
   auto* uia = static_cast<IUIAutomation*>(uia_);
   if (!uia) return out;
-  IUIAutomationElement* root = nullptr;
   IUIAutomationCondition* all = nullptr;
+  if (FAILED(uia->CreateTrueCondition(&all)) || !all) return out;
+  IUIAutomationElement* root = nullptr;
+  if (SUCCEEDED(uia->GetRootElement(&root)) && root) {
+    Collect(root, all, &out);
+    root->Release();
+  }
+  // Se a raiz não mostrou quase nada, lê cada janela da tela (LogonUI) direto.
+  if (out.size() < 3) {
+    std::vector<HWND> wins;
+    EnumDesktopWindows(GetThreadDesktop(GetCurrentThreadId()), CollectWindow, reinterpret_cast<LPARAM>(&wins));
+    if (wins.empty()) EnumWindows(CollectWindow, reinterpret_cast<LPARAM>(&wins));
+    if (!windowsNoted_) {
+      std::string names;
+      for (HWND h : wins) {
+        wchar_t cls[128] = L"";
+        GetClassNameW(h, cls, 128);
+        names += (names.empty() ? "" : ", ") + Utf8(cls);
+      }
+      Note("janelas na tela: " + (names.empty() ? std::string("nenhuma") : names));
+      windowsNoted_ = true;
+    }
+    for (HWND h : wins) {
+      IUIAutomationElement* w = nullptr;
+      if (SUCCEEDED(uia->ElementFromHandle(h, &w)) && w) {
+        Collect(w, all, &out);
+        w->Release();
+      }
+    }
+  }
+  all->Release();
+  return out;
+}
+
+void LogonScreen::Collect(IUIAutomationElement* from, IUIAutomationCondition* all, std::vector<Elem>* outp) {
+  std::vector<Elem>& out = *outp;
   IUIAutomationElementArray* arr = nullptr;
-  if (SUCCEEDED(uia->GetRootElement(&root)) && root && SUCCEEDED(uia->CreateTrueCondition(&all)) &&
-      SUCCEEDED(root->FindAll(TreeScope_Descendants, all, &arr)) && arr) {
+  if (SUCCEEDED(from->FindAll(TreeScope_Descendants, all, &arr)) && arr) {
     int n = 0;
     arr->get_Length(&n);
-    for (int i = 0; i < n && i < 2000; ++i) {
+    for (int i = 0; i < n && out.size() < 3000; ++i) {
       Elem el;
       if (FAILED(arr->GetElement(i, &el.e)) || !el.e) continue;
       BSTR b = nullptr;
@@ -137,9 +185,6 @@ std::vector<LogonScreen::Elem> LogonScreen::Snapshot() {
     }
   }
   if (arr) arr->Release();
-  if (all) all->Release();
-  if (root) root->Release();
-  return out;
 }
 
 bool LogonScreen::Activate(const Elem& el) {
@@ -147,23 +192,29 @@ bool LogonScreen::Activate(const Elem& el) {
   if (SUCCEEDED(el.e->GetCurrentPatternAs(kInvokePattern, kIidInvoke, reinterpret_cast<void**>(&p))) && p) {
     HRESULT hr = static_cast<IUIAutomationInvokePattern*>(p)->Invoke();
     p->Release();
-    if (SUCCEEDED(hr)) return true;
+    if (SUCCEEDED(hr)) return Note("  cliquei (Invoke) em " + Describe(el.name, el.type)), true;
   }
   p = nullptr;
   if (SUCCEEDED(el.e->GetCurrentPatternAs(kSelectionItemPattern, kIidSelectionItem, reinterpret_cast<void**>(&p))) &&
       p) {
     HRESULT hr = static_cast<IUIAutomationSelectionItemPattern*>(p)->Select();
     p->Release();
-    if (SUCCEEDED(hr)) return true;
+    if (SUCCEEDED(hr)) return Note("  selecionei " + Describe(el.name, el.type)), true;
   }
   p = nullptr;
   if (SUCCEEDED(el.e->GetCurrentPatternAs(kLegacyPattern, kIidLegacy, reinterpret_cast<void**>(&p))) && p) {
     HRESULT hr = static_cast<IUIAutomationLegacyIAccessiblePattern*>(p)->DoDefaultAction();
     p->Release();
-    if (SUCCEEDED(hr)) return true;
+    if (SUCCEEDED(hr)) return Note("  ação padrão em " + Describe(el.name, el.type)), true;
   }
-  if (!el.visible()) return false;
-  ClickAt((el.rect.left + el.rect.right) / 2, (el.rect.top + el.rect.bottom) / 2);
+  return ClickElem(el);
+}
+
+bool LogonScreen::ClickElem(const Elem& el) {
+  if (!el.visible()) return Note("  não deu para clicar (fora da tela) em " + Describe(el.name, el.type)), false;
+  int x = (el.rect.left + el.rect.right) / 2, y = (el.rect.top + el.rect.bottom) / 2;
+  ClickAt(x, y);
+  Note("  cliquei com o mouse em " + std::to_string(x) + "," + std::to_string(y) + ": " + Describe(el.name, el.type));
   return true;
 }
 
@@ -178,6 +229,7 @@ LogonScreen::UserPick LogonScreen::SelectUser(const std::vector<std::string>& na
     return std::find(wanted.begin(), wanted.end(), el.norm) != wanted.end();
   };
   UserPick result = UserPick::kNotFound;
+  Note("procurando o usuário (" + std::to_string(list.size()) + " elementos na tela)");
   // O nome grande no meio da tela já é o usuário certo?
   for (const auto& el : list) {
     if (el.type == kText && el.visible() && matches(el)) result = UserPick::kAlready;
@@ -194,15 +246,19 @@ LogonScreen::UserPick LogonScreen::SelectUser(const std::vector<std::string>& na
     }
   }
   Release(list);
+  Note(result == UserPick::kAlready ? "  o usuário já está na tela"
+       : result == UserPick::kSelected ? "  escolhi o usuário" : "  não achei o usuário");
   if (result == UserPick::kSelected) Sleep(1500);
   return result;
 }
 
 bool LogonScreen::FocusPinBox() {
   if (!uia_) return false;
-  const int kRounds = 5;
+  const int kRounds = 6;
+  int optionClicks = 0, pinClicks = 0, lastOptionRound = -10;
   for (int round = 0; round < kRounds; ++round) {
     std::vector<Elem> list = Snapshot();
+    Note("volta " + std::to_string(round + 1) + ": " + std::to_string(list.size()) + " elementos na tela");
     const Elem* pinBox = nullptr;
     const Elem* anyBox = nullptr;
     for (const auto& el : list) {
@@ -213,7 +269,8 @@ bool LogonScreen::FocusPinBox() {
     // Nas últimas voltas aceita qualquer caixa de senha (o nome pode vir vazio).
     const Elem* box = pinBox ? pinBox : (round >= kRounds - 2 ? anyBox : nullptr);
     if (box) {
-      if (FAILED(box->e->SetFocus())) ClickAt((box->rect.left + box->rect.right) / 2, (box->rect.top + box->rect.bottom) / 2);
+      Note("  achei a caixa " + Describe(box->name, box->type));
+      if (FAILED(box->e->SetFocus())) ClickElem(*box);
       Release(list);
       Sleep(300);
       return true;
@@ -223,40 +280,51 @@ bool LogonScreen::FocusPinBox() {
     const Elem* pinOption = nullptr;
     const Elem* options = nullptr;
     for (const auto& el : list) {
-      if (!el.visible() || !el.enabled) continue;
+      if (!el.enabled) continue;
       bool clickable = el.type == kButton || el.type == kListItem || el.type == kRadioButton ||
                        el.type == kMenuItem || el.type == kHyperlink || el.type == kCustom;
-      if (!clickable) continue;
       // Nunca clica em "Esqueci meu PIN" (abre a troca de PIN).
       bool forgot = Has(el.norm, {L"esqueci", L"forgot", L"olvid", L"redefin", L"reset", L"alterar", L"change"});
-      if (HasPinWord(el.norm) && !forgot && !pinOption) pinOption = &el;
-      if (Has(el.norm, {L"opcoes de entrada", L"opcoes de inicio", L"sign-in options", L"sign in options",
-                        L"opciones de inicio"}) ||
-          Has(Norm(el.autoId), {L"signinoptions", L"optionsbutton"})) {
+      if (clickable && el.visible() && HasPinWord(el.norm) && !forgot && !pinOption) pinOption = &el;
+      // "Opções de entrada" pode vir como link, botão ou texto: aceita qualquer tipo.
+      bool isOptions = Has(el.norm, {L"opcoes de entrada", L"opcoes de inicio", L"sign-in options",
+                                     L"sign in options", L"opciones de inicio"}) ||
+                       Has(Norm(el.autoId), {L"signinoptions", L"optionsbutton", L"credentialprovider"});
+      // Prefere o que dá para clicar e está na tela.
+      if (isOptions && (!options || (clickable && el.visible()) || (!options->visible() && el.visible()))) {
         options = &el;
       }
     }
-    if (pinOption) {
+    if (pinOption && pinClicks < 2) {
+      Note("  achei a opção do PIN");
       Activate(*pinOption);
-    } else if (options) {
-      Activate(*options);
-    } else {
+      ++pinClicks;
+    } else if (options && (optionClicks == 0 || round - lastOptionRound >= 2) && optionClicks < 3) {
+      // Clicar de novo logo em seguida fecha as opções: só repete depois de uma volta sem achar o PIN.
+      Note("  achei \"Opções de entrada\"");
+      // Na segunda tentativa usa o mouse, caso o clique pela automação não tenha aberto nada.
+      if (optionClicks == 0 ? !Activate(*options) : !ClickElem(*options)) Activate(*options);
+      ++optionClicks;
+      lastOptionRound = round;
+    } else if (!options && !pinOption) {
+      Note("  não achei a caixa do PIN, a opção do PIN nem \"Opções de entrada\"");
       Release(list);
-      if (round == 0) {
-        Sleep(800);  // a tela pode ainda estar aparecendo
+      if (round <= 1) {
+        Sleep(1000);  // a tela pode ainda estar aparecendo
         continue;
       }
       return false;
     }
     Release(list);
-    Sleep(900);
+    Sleep(1200);
   }
   return false;
 }
 
 void LogonScreen::Dump(const std::wstring& path) {
   std::vector<Elem> list = Snapshot();
-  std::string out = "Elementos da tela de bloqueio (" + IsoTime(UnixNow()) + ")\r\n";
+  std::string out = "O que o auxiliar fez:\r\n" + (trace_.empty() ? std::string("(nada)\r\n") : trace_);
+  out += "\r\nElementos da tela de bloqueio (" + IsoTime(UnixNow()) + ")\r\n";
   out += "tipo | nome | automationId | classe | senha | visível | retângulo\r\n";
   for (const auto& el : list) {
     char rect[80];

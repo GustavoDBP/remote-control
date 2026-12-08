@@ -151,8 +151,9 @@ int RunTypePinHelper(int wakeDelayMs, int keyDelayMs, const std::string& pressEn
         return wipe(), kPinUserNotFound;
       }
       foundBox = screen.FocusPinBox();
-      if (!foundBox) screen.Dump(DataDir() + L"\\logon-screen.txt");
     }
+    // Sempre grava o diagnóstico: ajuda a entender quando algo dá errado.
+    screen.Dump(DataDir() + L"\\logon-screen.txt");
   }
   if (!OnLogonDesktop()) return wipe(), kPinUnlocked;
 

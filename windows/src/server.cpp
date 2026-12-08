@@ -2,6 +2,7 @@
 
 #include "server.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -13,6 +14,7 @@
 #include "crypto.h"
 #include "events.h"
 #include "log.h"
+#include "screen.h"
 #include "sysinfo.h"
 #include "util.h"
 #include "version.h"
@@ -141,6 +143,31 @@ bool ApiServer::Start(std::string* error) {
 
   svr.Get("/api/events", guarded([](const Config&, const httplib::Request&, httplib::Response& res) {
     SendJson(res, {{"events", EventsJson(200)}, {"server_time", UnixNow()}});
+  }));
+
+  // Foto da tela (JPEG). ?max=largura máxima, ?q=qualidade. O app pede de novo a cada segundo no modo ao vivo.
+  svr.Get("/api/screen", guarded([](const Config&, const httplib::Request& req, httplib::Response& res) {
+    auto param = [&](const char* name, int def, int lo, int hi) {
+      if (!req.has_param(name)) return def;
+      return std::clamp(std::atoi(req.get_param_value(name).c_str()), lo, hi);
+    };
+    int maxWidth = param("max", 1600, 320, 3840);
+    int quality = param("q", 70, 30, 90);
+    // Registra no máximo um evento a cada 5 minutos (o modo ao vivo pede muitas fotos).
+    static std::mutex m;
+    static int64_t lastEvent = 0;
+    {
+      std::lock_guard<std::mutex> lock(m);
+      int64_t now = UnixNow();
+      if (now - lastEvent > 300) {
+        lastEvent = now;
+        AddEvent("screen", "Tela vista pelo celular (" + req.remote_addr + ")");
+      }
+    }
+    std::string jpeg, err;
+    if (!CaptureScreen(maxWidth, quality, &jpeg, &err)) return Deny(res, 500, "Não consegui ver a tela: " + err);
+    res.set_header("Cache-Control", "no-store");
+    res.set_content(jpeg, "image/jpeg");
   }));
 
   svr.Post("/api/action", guarded([](const Config& cfg, const httplib::Request& req, httplib::Response& res) {

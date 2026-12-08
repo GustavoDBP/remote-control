@@ -34,6 +34,7 @@ O Windows não deixa programas usarem a digital do PC por fora: ela fica presa a
 - Os PINs ficam no PC, cifrados com DPAPI, numa pasta que só administradores leem (`C:\ProgramData\RemoteControl`). O celular nunca envia nem guarda o PIN.
 - Cada pedido do celular vai assinado com HMAC-SHA256 usando a chave de pareamento. A chave não trafega. Pedidos repetidos e com horário errado são recusados. 10 assinaturas erradas em 1 minuto bloqueiam o IP por 5 minutos.
 - O auxiliar só digita se a tela de bloqueio estiver na frente. O PIN nunca cai num programa aberto.
+- A foto da tela (**Ver tela**) também passa por HTTP sem cifra. Para ver a tela fora de casa, use o Tailscale.
 - O tráfego não é cifrado (HTTP). Quem estiver na sua rede vê a lista de processos, mas não consegue mandar comandos. Para usar fora de casa, use [Tailscale](https://tailscale.com) em vez de abrir porta no roteador.
 
 ## Instalar no PC
@@ -131,6 +132,7 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 
 - **Início:** online/offline, usuário e se a tela está bloqueada, CPU, RAM, tempo ligado, botões de ação, apps e processos acompanhados.
 - **Usuários:** com mais de uma conta no PC, aparece a lista com quem está na tela, quem tem sessão aberta e o botão **Entrar** de cada um. O botão **Fazer login** também pergunta qual usuário.
+- **Ver tela:** mostra a tela do PC, inclusive a de bloqueio, com o cursor do mouse. No modo **Ao vivo** a imagem atualiza a cada segundo. Dois dedos dão zoom; dois toques voltam ao normal. Dá para tocar em **Fazer login** ali mesmo e acompanhar o que acontece.
 - **Processos:** todos os processos, com busca e ordem por memória ou CPU. Toque para encerrar.
 - **Eventos:** logins, bloqueios, comandos recebidos, apps que abriram ou fecharam.
 - **Ligar o PC:** quando o PC está offline aparece o botão de Wake-on-LAN. O app aprende o MAC na primeira conexão. Precisa estar ativado na BIOS e na placa de rede.
@@ -203,6 +205,7 @@ assinatura = hex(HMAC-SHA256(chave sem traços e em maiúsculas,
 | `GET /api/processes` | Todos os processos (PID, memória, CPU, sessão) |
 | `GET /api/events` | Últimos eventos |
 | `POST /api/action` | `{"action": "unlock\|lock\|shutdown\|restart\|sleep\|hibernate\|cancel_shutdown\|open_app\|close_app\|kill_process\|status\|update_pc\|check_update", "target": "...", "force": false}`. Em `unlock`, `target` é o SID ou o nome do usuário (vazio = quem está na tela de bloqueio). |
+| `GET /api/screen?max=1600&q=70` | Foto da tela em JPEG (`max` = largura máxima, `q` = qualidade). A assinatura cobre só o caminho |
 | `POST /api/command` | `{"text": "abre o claude"}` |
 
 ## Limitações conhecidas

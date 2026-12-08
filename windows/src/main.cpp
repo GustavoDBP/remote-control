@@ -17,6 +17,7 @@
 #include "updater.h"
 #include "util.h"
 #include "version.h"
+#include "screen.h"
 
 using namespace rc;
 
@@ -128,6 +129,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   }
   if (cmd == "--lock") return RunLockHelper();
   if (cmd == "--wake") return RunWakeHelper();
+  if (cmd == "--screenshot" && args.size() >= 4) {
+    return RunScreenshotHelper(std::atoi(args[1].c_str()), std::atoi(args[2].c_str()), Wide(args[3]));
+  }
   if (cmd == "--apply-update" && args.size() >= 3) return RunApplyUpdate(Wide(args[1]), Wide(args[2]));
 
   if (cmd == "run") {

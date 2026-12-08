@@ -34,6 +34,7 @@ add_executable(RemoteControl WIN32
   src/updater.cpp
   src/users.cpp
   src/logonscreen.cpp
+  src/screen.cpp
   src/util.cpp
   src/resources.rc
   third_party/qrcodegen.cpp

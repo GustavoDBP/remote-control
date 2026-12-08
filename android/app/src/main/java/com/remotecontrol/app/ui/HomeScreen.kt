@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -66,6 +67,7 @@ import com.remotecontrol.app.data.TrackedProcess
 fun HomeScreen(state: UiState, vm: MainViewModel) {
     var confirm by remember { mutableStateOf<Confirmation?>(null) }
     var pickUser by remember { mutableStateOf(false) }
+    var showScreen by remember { mutableStateOf(false) }
     val busy = state.busy != null
     val loginAs: (PcUser?) -> Unit = { u -> vm.unlock(u) }
     val startLogin: () -> Unit = {
@@ -111,6 +113,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel) {
                 enabled = !busy && state.online == true,
                 state = state.status?.console?.state,
                 onLogin = startLogin,
+                screenEnabled = state.online == true,
+                onScreen = { showScreen = true },
                 onAction = { action, label -> vm.runAction(action, label) },
                 onConfirm = { confirm = it },
             )
@@ -137,6 +141,10 @@ fun HomeScreen(state: UiState, vm: MainViewModel) {
         }
     }
     confirm?.let { ConfirmDialog(it) { confirm = null } }
+    if (showScreen) {
+        ScreenView(state, vm, onLogin = startLogin, onClose = { showScreen = false })
+    }
+    // Depois da tela do PC, para a escolha de usuário abrir por cima dela.
     if (pickUser) {
         UserPicker(state.status?.users.orEmpty(), onDismiss = { pickUser = false }) {
             pickUser = false
@@ -356,6 +364,8 @@ private fun ActionsCard(
     enabled: Boolean,
     state: String?,
     onLogin: () -> Unit,
+    screenEnabled: Boolean,
+    onScreen: () -> Unit,
     onAction: (String, String) -> Unit,
     onConfirm: (Confirmation) -> Unit,
 ) {
@@ -370,6 +380,8 @@ private fun ActionsCard(
                 onAction("lock", "Bloqueando")
             }
         }
+        // Funciona mesmo durante um login, para acompanhar o que acontece na tela.
+        ActionButton("Ver tela", Icons.Filled.DesktopWindows, screenEnabled, m.fillMaxWidth(), onClick = onScreen)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton("Suspender", Icons.Filled.Bedtime, enabled, m.weight(1f)) {
                 onConfirm(Confirmation("Suspender o PC?", "O PC vai dormir. Para acordar, use Wake-on-LAN ou o teclado.", "Suspender") {

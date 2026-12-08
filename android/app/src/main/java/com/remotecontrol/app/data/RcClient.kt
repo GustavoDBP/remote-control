@@ -49,36 +49,55 @@ class RcClient(host: String, port: Int, key: String) {
         return result(signed("POST", "/api/action", body))
     }
 
+    /** Foto da tela do PC (JPEG), no máximo [maxWidth] pixels de largura. */
+    suspend fun screen(maxWidth: Int = 1600, quality: Int = 70): ByteArray =
+        signedRaw("GET", "/api/screen", "?max=$maxWidth&q=$quality")
+
     suspend fun command(text: String): ActionResult =
         result(signed("POST", "/api/command", JSONObject().put("text", text)))
 
     private fun result(j: JSONObject) = ActionResult(j.optBoolean("ok"), j.optString("message"))
 
     private suspend fun signed(method: String, path: String, body: JSONObject? = null): JSONObject =
-        withContext(Dispatchers.IO) {
-            if (clockOffset == null) ping()
+        withContext(Dispatchers.IO) { withAuthRetry { call(method, path, body, signed = true) } }
+
+    private suspend fun signedRaw(method: String, path: String, query: String): ByteArray =
+        withContext(Dispatchers.IO) { withAuthRetry { request(method, path, query, null, signed = true) } }
+
+    private fun <T> withAuthRetry(block: () -> T): T {
+        if (clockOffset == null) runPing()
+        return try {
+            block()
+        } catch (e: AuthException) {
+            // Pode ser só o relógio: acerta e tenta de novo uma vez.
+            runPing()
             try {
-                call(method, path, body, signed = true)
-            } catch (e: AuthException) {
-                // Pode ser só o relógio: acerta e tenta de novo uma vez.
-                ping()
-                try {
-                    call(method, path, body, signed = true)
-                } catch (again: AuthException) {
-                    throw RcException(again.message ?: "Chave recusada pelo PC.")
-                }
+                block()
+            } catch (again: AuthException) {
+                throw RcException(again.message ?: "Chave recusada pelo PC.")
             }
         }
+    }
+
+    private fun runPing() {
+        val j = call("GET", "/api/ping", null, signed = false)
+        clockOffset = j.optLong("server_time") - nowSeconds()
+    }
 
     private class AuthException(message: String) : IOException(message)
 
     private fun call(method: String, path: String, body: JSONObject?, signed: Boolean): JSONObject {
+        val text = String(request(method, path, "", body, signed), Charsets.UTF_8)
+        return runCatching { JSONObject(text) }.getOrElse { JSONObject() }
+    }
+
+    /** Faz o pedido e devolve o corpo da resposta. A assinatura cobre o caminho, não a query. */
+    private fun request(method: String, path: String, query: String, body: JSONObject?, signed: Boolean): ByteArray {
         val bytes = body?.toString()?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
-        val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(base + path + query).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 4000
             readTimeout = 45000  // desbloquear leva alguns segundos
-            setRequestProperty("Accept", "application/json")
         }
         try {
             if (signed) {
@@ -96,13 +115,13 @@ class RcClient(host: String, port: Int, key: String) {
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
-            if (code == 401) throw AuthException(json.optString("message", "Chave recusada pelo PC."))
+            val data = stream?.use { it.readBytes() } ?: ByteArray(0)
             if (code !in 200..299) {
+                val json = runCatching { JSONObject(String(data, Charsets.UTF_8)) }.getOrElse { JSONObject() }
+                if (code == 401) throw AuthException(json.optString("message", "Chave recusada pelo PC."))
                 throw RcException(json.optString("message", "O PC respondeu com erro $code."))
             }
-            return json
+            return data
         } catch (e: AuthException) {
             throw e
         } catch (e: RcException) {

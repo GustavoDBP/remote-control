@@ -56,6 +56,14 @@ bool HasPinWord(const std::wstring& n) {
   return false;
 }
 
+void PressEscape() {
+  INPUT in[2]{};
+  in[0].type = in[1].type = INPUT_KEYBOARD;
+  in[0].ki.wVk = in[1].ki.wVk = VK_ESCAPE;
+  in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+  SendInput(2, in, sizeof(INPUT));
+}
+
 // O UI Automation dá posições em pixels reais. A conta SYSTEM usa escala 100%, então sem isto
 // um clique numa tela com zoom (125%, 150%) cai no lugar errado (ex.: no botão de desligar).
 void UsePhysicalPixels() {
@@ -197,7 +205,20 @@ void LogonScreen::Collect(IUIAutomationElement* from, IUIAutomationCondition* al
   if (arr) arr->Release();
 }
 
+// Botões que o auxiliar nunca pode apertar: energia e troca/recuperação de PIN.
+static bool IsDangerous(const std::wstring& norm, const std::wstring& autoId) {
+  std::wstring id = Norm(autoId);
+  return Has(norm, {L"energia", L"desligar", L"reiniciar", L"suspender", L"hibernar", L"power", L"shut down",
+                    L"restart", L"sleep", L"esqueci", L"forgot", L"olvid", L"redefin", L"reset", L"alterar",
+                    L"change"}) ||
+         Has(id, {L"power", L"shutdown", L"restart", L"sleep", L"forgot", L"reset"});
+}
+
 bool LogonScreen::Activate(const Elem& el) {
+  if (IsDangerous(el.norm, el.autoId)) {
+    Note("  recusei clicar em " + Describe(el.name, el.type) + " (botão proibido)");
+    return false;
+  }
   IUnknown* p = nullptr;
   if (SUCCEEDED(el.e->GetCurrentPatternAs(kInvokePattern, kIidInvoke, reinterpret_cast<void**>(&p))) && p) {
     HRESULT hr = static_cast<IUIAutomationInvokePattern*>(p)->Invoke();
@@ -221,6 +242,10 @@ bool LogonScreen::Activate(const Elem& el) {
 }
 
 bool LogonScreen::ClickElem(const Elem& el) {
+  if (IsDangerous(el.norm, el.autoId)) {
+    Note("  recusei clicar em " + Describe(el.name, el.type) + " (botão proibido)");
+    return false;
+  }
   if (!el.visible()) return Note("  não deu para clicar (fora da tela) em " + Describe(el.name, el.type)), false;
   int x = (el.rect.left + el.rect.right) / 2, y = (el.rect.top + el.rect.bottom) / 2;
   // Segurança: só clica se o que está naquele ponto for o próprio elemento (ou algo dentro dele).
@@ -264,14 +289,31 @@ LogonScreen::UserPick LogonScreen::SelectUser(const std::vector<std::string>& na
   }
   if (wanted.empty() || !uia_) return UserPick::kNotFound;
   std::vector<Elem> list = Snapshot();
+  // A lista do canto mostra "Alternar para Fulano" (ou "Switch to Fulano").
   auto matches = [&](const Elem& el) {
-    return std::find(wanted.begin(), wanted.end(), el.norm) != wanted.end();
+    for (const auto& w : wanted) {
+      if (el.norm == w) return true;
+      for (const wchar_t* prefix : {L"alternar para ", L"switch to ", L"cambiar a "}) {
+        if (el.norm == prefix + w) return true;
+      }
+    }
+    return false;
   };
   UserPick result = UserPick::kNotFound;
   Note("procurando o usuário (" + std::to_string(list.size()) + " elementos na tela)");
   // O nome grande no meio da tela já é o usuário certo?
+  // (Ignora textos dentro da lista do canto: lá estão os outros usuários.)
+  auto insideList = [&](const Elem& t) {
+    for (const auto& li : list) {
+      if (li.type == kListItem && t.rect.left >= li.rect.left && t.rect.right <= li.rect.right &&
+          t.rect.top >= li.rect.top && t.rect.bottom <= li.rect.bottom) {
+        return true;
+      }
+    }
+    return false;
+  };
   for (const auto& el : list) {
-    if (el.type == kText && el.visible() && matches(el)) result = UserPick::kAlready;
+    if (el.type == kText && el.visible() && matches(el) && !insideList(el)) result = UserPick::kAlready;
   }
   // Lista de usuários no canto inferior esquerdo.
   if (result != UserPick::kAlready) {
@@ -316,22 +358,36 @@ bool LogonScreen::FocusPinBox() {
     }
 
     // Já está mostrando as opções? Procura o botão do PIN.
+    // Se o menu de energia ficou aberto (por um clique antigo), fecha antes de seguir.
+    for (const auto& el : list) {
+      if (el.visible() && Norm(el.autoId) == L"choicesmenuflyout") {
+        Note("  o menu de energia estava aberto: apertei Esc");
+        PressEscape();
+        Sleep(400);
+        break;
+      }
+    }
+
     const Elem* pinOption = nullptr;
     const Elem* options = nullptr;
     for (const auto& el : list) {
-      if (!el.enabled) continue;
+      if (!el.enabled || IsDangerous(el.norm, el.autoId)) continue;
       bool clickable = el.type == kButton || el.type == kListItem || el.type == kRadioButton ||
                        el.type == kMenuItem || el.type == kHyperlink || el.type == kCustom;
       // Nunca clica em "Esqueci meu PIN" (abre a troca de PIN).
       bool forgot = Has(el.norm, {L"esqueci", L"forgot", L"olvid", L"redefin", L"reset", L"alterar", L"change"});
       if (clickable && el.visible() && HasPinWord(el.norm) && !forgot && !pinOption) pinOption = &el;
       // "Opções de entrada" pode vir como link, botão ou texto: aceita qualquer tipo.
-      bool isOptions = Has(el.norm, {L"opcoes de entrada", L"opcoes de inicio", L"sign-in options",
-                                     L"sign in options", L"opciones de inicio"}) ||
-                       Has(Norm(el.autoId), {L"signinoptions", L"optionsbutton", L"credentialprovider"});
-      // Prefere o que dá para clicar e está na tela.
-      if (isOptions && (!options || (clickable && el.visible()) || (!options->visible() && el.visible()))) {
-        options = &el;
+      bool exactId = Norm(el.autoId) == L"signinoptionslink";
+      bool isOptions = exactId || el.norm == L"opcoes de entrada" || el.norm == L"opcoes de inicio de sessao" ||
+                       el.norm == L"sign-in options" || el.norm == L"sign in options" ||
+                       el.norm == L"opciones de inicio de sesion";
+      // Prefere o link oficial; depois o que dá para clicar e está na tela.
+      if (isOptions) {
+        bool better = !options || (exactId && Norm(options->autoId) != L"signinoptionslink") ||
+                      (Norm(options->autoId) != L"signinoptionslink" && clickable && el.visible() &&
+                       !(options->visible() && options->type != kText));
+        if (better) options = &el;
       }
     }
     if (pinOption && pinClicks < 2) {

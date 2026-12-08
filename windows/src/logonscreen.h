@@ -32,6 +32,7 @@ class LogonScreen {
   void Collect(IUIAutomationElement* from, IUIAutomationCondition* all, std::vector<Elem>* out);
   bool Activate(const Elem& e);
   bool ClickElem(const Elem& e);
+  bool IsAt(const Elem& e, int x, int y);
   void Release(std::vector<Elem>& list);
 
   void Note(const std::string& line);

@@ -6,6 +6,7 @@
 #include <uiautomationclient.h>
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "util.h"
 
@@ -55,17 +56,25 @@ bool HasPinWord(const std::wstring& n) {
   return false;
 }
 
-void ClickAt(int x, int y) {
-  int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-  int vw = std::max(2, GetSystemMetrics(SM_CXVIRTUALSCREEN)), vh = std::max(2, GetSystemMetrics(SM_CYVIRTUALSCREEN));
-  INPUT in[3]{};
+// O UI Automation dá posições em pixels reais. A conta SYSTEM usa escala 100%, então sem isto
+// um clique numa tela com zoom (125%, 150%) cai no lugar errado (ex.: no botão de desligar).
+void UsePhysicalPixels() {
+  using SetCtx = void*(WINAPI*)(void*);
+  auto set = reinterpret_cast<SetCtx>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext"));
+  if (set) set(reinterpret_cast<void*>(static_cast<INT_PTR>(-4)));  // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+}
+
+bool ClickAt(int x, int y) {
+  if (!SetCursorPos(x, y)) return false;
+  Sleep(80);
+  POINT now{};
+  // Confere que o cursor foi mesmo para lá (mesma escala).
+  if (!GetCursorPos(&now) || std::abs(now.x - x) > 2 || std::abs(now.y - y) > 2) return false;
+  INPUT in[2]{};
   for (auto& i : in) i.type = INPUT_MOUSE;
-  in[0].mi.dx = (LONG)((x - vx) * 65535LL / (vw - 1));
-  in[0].mi.dy = (LONG)((y - vy) * 65535LL / (vh - 1));
-  in[0].mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-  in[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-  in[2].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-  SendInput(3, in, sizeof(INPUT));
+  in[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+  in[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+  return SendInput(2, in, sizeof(INPUT)) == 2;
 }
 
 }  // namespace
@@ -80,6 +89,7 @@ struct LogonScreen::Elem {
 };
 
 LogonScreen::LogonScreen() {
+  UsePhysicalPixels();
   comInit_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
   IUIAutomation* u = nullptr;
   if (SUCCEEDED(CoCreateInstance(kClsidUia, nullptr, CLSCTX_INPROC_SERVER, kIidUia, reinterpret_cast<void**>(&u)))) {
@@ -213,9 +223,38 @@ bool LogonScreen::Activate(const Elem& el) {
 bool LogonScreen::ClickElem(const Elem& el) {
   if (!el.visible()) return Note("  não deu para clicar (fora da tela) em " + Describe(el.name, el.type)), false;
   int x = (el.rect.left + el.rect.right) / 2, y = (el.rect.top + el.rect.bottom) / 2;
-  ClickAt(x, y);
+  // Segurança: só clica se o que está naquele ponto for o próprio elemento (ou algo dentro dele).
+  // Assim um erro de posição nunca acerta outro botão, como o de desligar.
+  if (!IsAt(el, x, y)) {
+    Note("  não cliquei: em " + std::to_string(x) + "," + std::to_string(y) + " há outra coisa, não " +
+         Describe(el.name, el.type));
+    return false;
+  }
+  if (!ClickAt(x, y)) return Note("  o mouse não foi para " + std::to_string(x) + "," + std::to_string(y)), false;
   Note("  cliquei com o mouse em " + std::to_string(x) + "," + std::to_string(y) + ": " + Describe(el.name, el.type));
   return true;
+}
+
+bool LogonScreen::IsAt(const Elem& el, int x, int y) {
+  auto* uia = static_cast<IUIAutomation*>(uia_);
+  IUIAutomationElement* hit = nullptr;
+  POINT pt{x, y};
+  if (FAILED(uia->ElementFromPoint(pt, &hit)) || !hit) return false;
+  IUIAutomationTreeWalker* walker = nullptr;
+  uia->get_RawViewWalker(&walker);
+  bool same = false;
+  // O ponto pode cair num texto ou ícone dentro do botão: sobe alguns níveis.
+  for (int depth = 0; hit && depth < 4 && !same; ++depth) {
+    BOOL eq = FALSE;
+    if (SUCCEEDED(uia->CompareElements(hit, el.e, &eq)) && eq) same = true;
+    IUIAutomationElement* parent = nullptr;
+    if (!same && walker) walker->GetParentElement(hit, &parent);
+    hit->Release();
+    hit = same ? nullptr : parent;
+  }
+  if (hit) hit->Release();
+  if (walker) walker->Release();
+  return same;
 }
 
 LogonScreen::UserPick LogonScreen::SelectUser(const std::vector<std::string>& names) {

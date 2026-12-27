@@ -149,8 +149,8 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
   - **Zoom:** pinça com dois dedos (até 5x). Para mover a imagem, faça a pinça e arraste, ou arraste com três dedos. No modo touchpad a imagem acompanha o cursor do PC. Com zoom, use a qualidade **Nítida** para o texto ficar mais claro.
   - **Mouse ligado no celular** (USB ou Bluetooth): mexe o cursor do PC, clica com os três botões e rola.
   - **Teclado ligado no celular:** digita no PC, inclusive atalhos (Ctrl+C, Alt+Tab, Windows). Vale o layout do PC (ABNT2, por exemplo).
-  - **Dedo, modo touchpad** (padrão): arraste para mover o cursor, toque para clicar, dois dedos para rolar, toque com dois dedos para o clique direito (três dedos: clique do meio), segure e arraste para arrastar.
-  - **Dedo, modo toque:** o clique cai onde você toca; segure para o clique direito.
+  - **Dedo, modo touchpad:** arraste para mover o cursor, toque para clicar, dois dedos para rolar, toque com dois dedos para o clique direito (três dedos: clique do meio), segure e arraste para arrastar.
+  - **Dedo, modo toque** (padrão): o clique cai onde você toca; segure para o clique direito. O app lembra o último modo escolhido.
   - **Teclado do celular e teclas especiais:** o botão de teclado abre o teclado do celular e a barra de teclas: Ctrl, Alt, Shift e Win (acesas, valem para a próxima tecla ou clique, por exemplo Ctrl + clique ou Ctrl + C), Esc, Tab, Enter, apagar, Del, setas, Home/End, PgUp/PgDn, F1 a F12, clique e clique direito, Iniciar, Alt+Tab, Área de trabalho, Copiar, Colar e Desfazer.
   - Qualidade: **Rápida** (960 px), **Normal** (1280 px) ou **Nítida** (1920 px). Em cima aparecem quadros por segundo e a taxa de dados. O botão **?** explica os gestos.
 - **Processos:** todos os processos, com busca e ordem por memória ou CPU. Toque para encerrar.

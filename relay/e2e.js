@@ -120,6 +120,14 @@ function streamTest() {
             m.writeUInt16BE(r.moved.y, 5);
             c.write(m);
           }, 500);
+          // Clica ali (aperta e solta de uma vez, como o celular manda).
+          setTimeout(() => {
+            for (const down of [1, 0]) {
+              const b = Buffer.from([3, 0, 2, 0, down]);
+              c.write(b);
+            }
+            r.clicked = true;
+          }, 1200);
         } else if (type === 5) {
           r.cursors.push({ x: body.readUInt16BE(0), y: body.readUInt16BE(2) });
         } else if (type === 3) {

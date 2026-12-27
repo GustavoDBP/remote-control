@@ -530,6 +530,7 @@ class InputInjector {
     in.mi.dy = y;
     in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
     Send(&in, 1);
+    lastMove_ = Clock::now();
   }
 
   // Relativo sem a aceleração do Windows: soma ao ponto atual e manda como absoluto.
@@ -542,7 +543,17 @@ class InputInjector {
     MoveAbs((int)((long long)(x - vx) * 65535 / (vw - 1)), (int)((long long)(y - vy) * 65535 / (vh - 1)));
   }
 
+  // O Windows 11 (barra de tarefas, menus, apps novos) ignora clique que chega todo de uma vez:
+  // o cursor precisa "pousar" antes de apertar, e o botão ficar apertado um instante.
+  static void WaitSince(Clock::time_point since, int ms) {
+    auto left = std::chrono::milliseconds(ms) - (Clock::now() - since);
+    if (left > std::chrono::milliseconds(0)) std::this_thread::sleep_for(left);
+  }
+
   void Button(int b, bool down) {
+    if (b < 0 || b > 2) return;
+    WaitSince(down ? lastMove_ : lastDown_[b], down ? 30 : 60);
+    if (down) lastDown_[b] = Clock::now();
     INPUT in{};
     in.type = INPUT_MOUSE;
     if (b == 0) in.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
@@ -606,6 +617,7 @@ class InputInjector {
 
   HDESK desk_ = nullptr;
   std::wstring current_;
+  Clock::time_point lastMove_{}, lastDown_[3]{};
   Clock::time_point lastCheck_{};
 };
 

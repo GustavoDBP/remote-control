@@ -60,10 +60,29 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           $key = 'TEST-KEY1-ABCD-EFGH'
           '{"port":8765,"bind":"0.0.0.0","key":"' + $key + '","relay":{"enabled":true,"url":"ws://127.0.0.1:8090"}}' | Set-Content -Encoding utf8NoBOM "$dir\config.json"
+          # Janela que anota os cliques que recebe: confere que o clique do celular chega no Windows.
+          $clicks = "$dir\clicks.txt"
+          @'
+          Add-Type -AssemblyName System.Windows.Forms
+          $log = 'C:\ProgramData\RemoteControl\clicks.txt'
+          $f = New-Object Windows.Forms.Form
+          $f.Text = 'alvo'
+          $f.WindowState = 'Maximized'
+          $f.TopMost = $true
+          $f.Add_MouseDown({ param($s, $e) Add-Content $log "apertou $($e.Button) em $($e.X),$($e.Y)" })
+          $f.Add_MouseUp({ param($s, $e) Add-Content $log "soltou $($e.Button)" })
+          $f.Add_Click({ Add-Content $log 'clique' })
+          $f.Add_Shown({ $f.Activate() })
+          [Windows.Forms.Application]::Run($f)
+          '@ | Set-Content click-target.ps1
+          $target = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'click-target.ps1' -PassThru
           $pc = Start-Process -FilePath build/Release/RemoteControl.exe -ArgumentList 'run' -PassThru
           Start-Sleep -Seconds 3
           node relay/e2e.js ws://127.0.0.1:8090 $key 4
           $code = $LASTEXITCODE
+          Write-Output '--- cliques recebidos pela janela de teste ---'
+          if (Test-Path $clicks) { Get-Content $clicks } else { Write-Output 'NENHUM clique chegou' }
+          Stop-Process -Id $target.Id -Force -ErrorAction SilentlyContinue
           Get-Content relay.log
           if (Test-Path "$dir\relay-state.json") { Get-Content "$dir\relay-state.json" }
           Get-ChildItem $dir -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 30 }
@@ -81,6 +100,26 @@ jobs:
           Get-ChildItem $dir -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 5 }
           Stop-Process -Id $pc.Id -Force -ErrorAction SilentlyContinue
           exit $code
+      - name: Testar como serviço (SYSTEM, como no PC do usuário)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = 'C:\ProgramData\RemoteControl'
+          $key = 'TEST-KEY1-ABCD-EFGH'
+          Remove-Item "$dir\clicks.txt" -ErrorAction SilentlyContinue
+          $env:PORT = '8091'
+          $relay = Start-Process -FilePath node -ArgumentList 'relay/server.js' -PassThru -NoNewWindow
+          '{"port":8765,"bind":"0.0.0.0","key":"' + $key + '","relay":{"enabled":true,"url":"ws://127.0.0.1:8091"}}' | Set-Content -Encoding utf8NoBOM "$dir\config.json"
+          $target = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'click-target.ps1' -PassThru
+          build/Release/RemoteControl.exe install
+          Start-Sleep -Seconds 6
+          node relay/e2e.js ws://127.0.0.1:8091 $key 4
+          Write-Output '--- cliques recebidos pela janela de teste ---'
+          if (Test-Path "$dir\clicks.txt") { Get-Content "$dir\clicks.txt" } else { Write-Output 'NENHUM clique chegou' }
+          Get-ChildItem $dir -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 15 }
+          build/Release/RemoteControl.exe uninstall
+          Stop-Process -Id $target.Id -Force -ErrorAction SilentlyContinue
+          Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: RemoteControl-windows

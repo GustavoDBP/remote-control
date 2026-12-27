@@ -382,7 +382,15 @@ private fun Context.findActivity(): Activity? {
 @Composable
 fun RemoteScreen(state: UiState, vm: MainViewModel, onLogin: () -> Unit, onClose: () -> Unit) {
     var quality by rememberSaveable { mutableStateOf(Quality.NORMAL) }
-    var mode by rememberSaveable { mutableStateOf(TouchMode.TOUCHPAD) }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("remote_screen", Context.MODE_PRIVATE) }
+    // Padrão: toque direto (o clique cai onde o dedo toca). A escolha fica guardada.
+    var mode by remember {
+        mutableStateOf(
+            runCatching { TouchMode.valueOf(prefs.getString("mode", null) ?: "DIRECT") }.getOrDefault(TouchMode.DIRECT),
+        )
+    }
+    LaunchedEffect(mode) { prefs.edit().putString("mode", mode.name).apply() }
     var landscape by rememberSaveable { mutableStateOf(true) }
     var keysOpen by rememberSaveable { mutableStateOf(false) }
     var info by remember { mutableStateOf<StreamInfo?>(null) }
@@ -400,7 +408,7 @@ fun RemoteScreen(state: UiState, vm: MainViewModel, onLogin: () -> Unit, onClose
     val rootFocus = remember { FocusRequester() }
     val imeFocus = remember { FocusRequester() }
     var imeText by remember { mutableStateOf(TextFieldValue(IME_SENTINEL, TextRange(IME_SENTINEL.length))) }
-    val activity = LocalContext.current.findActivity()
+    val activity = context.findActivity()
 
     // A tela do PC é deitada: por padrão a tela gira para paisagem.
     DisposableEffect(activity, landscape) {
@@ -776,12 +784,21 @@ private fun ImmersiveWindow() {
         val window = (view.parent as? DialogWindowProvider)?.window
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                window.attributes = window.attributes.apply {
+            window.setDimAmount(0f)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.attributes = window.attributes.apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    // Sem isso a janela do diálogo fica fora da área das barras, mesmo com elas escondidas.
+                    fitInsetsTypes = 0
+                    fitInsetsSides = 0
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
-            WindowCompat.setDecorFitsSystemWindows(window, false)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            }
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 hide(WindowInsetsCompat.Type.systemBars())

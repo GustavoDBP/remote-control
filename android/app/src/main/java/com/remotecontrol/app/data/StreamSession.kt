@@ -32,6 +32,9 @@ class StreamSession(
         /** Um quadro de vídeo (Annex-B). Chamado na thread de leitura. */
         fun onFrame(data: ByteArray, key: Boolean, ptsUs: Long)
 
+        /** Onde está o cursor do PC (0..1 sobre a tela inteira). Chamado na thread de leitura. */
+        fun onCursor(x: Float, y: Float) = Unit
+
         fun onError(message: String)
         fun onClosed()
     }
@@ -146,6 +149,11 @@ class StreamSession(
                             .getOrNull().orEmpty()
                         listener.onError(msg.ifEmpty { "Erro no PC." })
                     }
+                    CURSOR -> if (len >= 4) {
+                        val x = ((body[0].toInt() and 0xff) shl 8) or (body[1].toInt() and 0xff)
+                        val y = ((body[2].toInt() and 0xff) shl 8) or (body[3].toInt() and 0xff)
+                        listener.onCursor(x / 65535f, y / 65535f)
+                    }
                     else -> Unit  // pong
                 }
             }
@@ -197,6 +205,7 @@ class StreamSession(
         private const val VIDEO = 1
         private const val INFO = 2
         private const val ERROR = 3
+        private const val CURSOR = 5
 
         private const val MOUSE_ABS = 1
         private const val MOUSE_REL = 2

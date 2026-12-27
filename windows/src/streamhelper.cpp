@@ -81,6 +81,7 @@ struct Capturer {
   HBITMAP dib = nullptr;
   HGDIOBJ old = nullptr;
   uint8_t* bits = nullptr;  // BGRA, de cima para baixo
+  POINT cursor{-1, -1};     // onde estava o cursor na última captura
 
   ~Capturer() {
     if (mem && old) SelectObject(mem, old);
@@ -128,7 +129,9 @@ struct Capturer {
   void DrawCursor() {
     CURSORINFO ci{};
     ci.cbSize = sizeof(ci);
-    if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !ci.hCursor) return;
+    if (!GetCursorInfo(&ci)) return;
+    cursor = ci.ptScreenPos;
+    if (!(ci.flags & CURSOR_SHOWING) || !ci.hCursor) return;
     ICONINFO ii{};
     int hx = 0, hy = 0, cw = 32, ch = 32;
     if (GetIconInfo(ci.hCursor, &ii)) {
@@ -441,6 +444,16 @@ bool SendMsg(int type, const std::string& header, const std::string& payload) {
 
 void SendJsonMsg(int type, const json& j) { SendMsg(type, "", j.dump()); }
 
+// Posição do cursor (0..65535 sobre a tela inteira): o app usa para acompanhar o cursor com zoom.
+void SendCursor(int x, int y, int vx, int vy, int vw, int vh) {
+  auto norm = [](int v, int origin, int size) {
+    return (uint16_t)std::clamp((long long)(v - origin) * 65535 / std::max(1, size - 1), 0LL, 65535LL);
+  };
+  uint16_t nx = norm(x, vx, vw), ny = norm(y, vy, vh);
+  std::string p{(char)(nx >> 8), (char)(nx & 0xff), (char)(ny >> 8), (char)(ny & 0xff)};
+  SendMsg(stream::kCursor, "", p);
+}
+
 void SendVideo(const EncodedFrame& f) {
   std::string h;
   h.push_back(f.key ? 1 : 0);
@@ -683,6 +696,7 @@ void VideoSession(HDESK desk, std::wstring name, Params prm) {
         // Quadros que podem estar a caminho ao mesmo tempo (~1/3 de segundo de vídeo).
         const uint32_t window = (uint32_t)std::max(4, prm.fps / 3);
         int failures = 0;
+        POINT sentCursor{-1, -1};
         while (!g_quit) {
           auto t0 = Clock::now();
           if (t0 - lastDeskCheck > std::chrono::milliseconds(250)) {
@@ -700,6 +714,10 @@ void VideoSession(HDESK desk, std::wstring name, Params prm) {
             continue;
           }
           failures = 0;
+          if (cap.cursor.x != sentCursor.x || cap.cursor.y != sentCursor.y) {
+            sentCursor = cap.cursor;
+            SendCursor(sentCursor.x, sentCursor.y, cap.vx, cap.vy, cap.vw, cap.vh);
+          }
           BgraToNv12(cap.bits, cap.ow, cap.oh, nv12.data());
           bool key = g_wantKey.exchange(false);
           // Tela parada: não codifica de novo (economiza CPU), mas manda algo a cada segundo.

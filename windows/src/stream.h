@@ -15,6 +15,7 @@ class ConfigStore;
 //      2 info:   JSON {"width","height","screen_width","screen_height","desktop"}
 //      3 erro:   JSON {"message"}
 //      4 pong:   devolve os dados do ping
+//      5 cursor: x:2, y:2 (0..65535 sobre a tela inteira). Vem quando o cursor do PC se mexe.
 // 3. app -> PC: mensagens [tipo:1][tamanho:2, big-endian][dados].
 //      1 mouse absoluto: x:2, y:2 (0..65535 sobre a tela inteira)
 //      2 mouse relativo: dx:2, dy:2 (com sinal, em pixels do PC)
@@ -28,7 +29,7 @@ class ConfigStore;
 //        O PC não manda quadro novo se muitos ainda estão a caminho: em rede lenta (nuvem) o vídeo
 //        perde quadros em vez de atrasar.
 namespace stream {
-const int kVideo = 1, kInfo = 2, kError = 3, kPong = 4;
+const int kVideo = 1, kInfo = 2, kError = 3, kPong = 4, kCursor = 5;
 const int kMouseAbs = 1, kMouseRel = 2, kButton = 3, kWheel = 4, kKey = 5, kText = 6, kKeyframe = 7, kPing = 8, kAck = 9;
 }  // namespace stream
 

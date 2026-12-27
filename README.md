@@ -144,13 +144,15 @@ No app, digite ou fale (botão do microfone). Exemplos que o PC entende:
 
 - **Início:** online/offline, usuário e se a tela está bloqueada, CPU, RAM, GPU (uso, memória de vídeo e temperatura, quando a placa informa), tempo ligado, botões de ação, apps e processos acompanhados.
 - **Usuários:** com mais de uma conta no PC, aparece a lista com quem está na tela, quem tem sessão aberta e o botão **Entrar** de cada um. O botão **Fazer login** também pergunta qual usuário.
-- **Tela do PC:** vídeo ao vivo (H.264, até 24 quadros por segundo) da tela do PC, inclusive a de bloqueio, com controle remoto:
+- **Tela do PC:** vídeo ao vivo (H.264, até 24 quadros por segundo) da tela do PC, inclusive a de bloqueio, em tela cheia e com controle remoto:
+  - **Tela cheia:** as barras do celular somem e a tela gira para paisagem (o botão de girar volta ao normal). A barra de controles some sozinha; toque no puxador no alto, ou em voltar, para ela aparecer. O botão de tela cheia corta as sobras para o vídeo ocupar tudo.
+  - **Zoom:** pinça com dois dedos (até 5x). Para mover a imagem, faça a pinça e arraste, ou arraste com três dedos. No modo touchpad a imagem acompanha o cursor do PC. Com zoom, use a qualidade **Nítida** para o texto ficar mais claro.
   - **Mouse ligado no celular** (USB ou Bluetooth): mexe o cursor do PC, clica com os três botões e rola.
   - **Teclado ligado no celular:** digita no PC, inclusive atalhos (Ctrl+C, Alt+Tab, Windows). Vale o layout do PC (ABNT2, por exemplo).
-  - **Dedo, modo touchpad** (padrão): arraste para mover o cursor, toque para clicar, dois dedos para rolar, toque com dois dedos para o clique direito, segure e arraste para arrastar.
+  - **Dedo, modo touchpad** (padrão): arraste para mover o cursor, toque para clicar, dois dedos para rolar, toque com dois dedos para o clique direito (três dedos: clique do meio), segure e arraste para arrastar.
   - **Dedo, modo toque:** o clique cai onde você toca; segure para o clique direito.
-  - Botão de teclado: abre o teclado do celular. Atalhos na barra de baixo: Esc, Tab, Win, Enter, apagar, Alt+Tab.
-  - Qualidade: **Rápida** (960 px), **Normal** (1280 px) ou **Nítida** (1920 px). Em cima aparecem quadros por segundo e a taxa de dados.
+  - **Teclado do celular e teclas especiais:** o botão de teclado abre o teclado do celular e a barra de teclas: Ctrl, Alt, Shift e Win (acesas, valem para a próxima tecla ou clique, por exemplo Ctrl + clique ou Ctrl + C), Esc, Tab, Enter, apagar, Del, setas, Home/End, PgUp/PgDn, F1 a F12, clique e clique direito, Iniciar, Alt+Tab, Área de trabalho, Copiar, Colar e Desfazer.
+  - Qualidade: **Rápida** (960 px), **Normal** (1280 px) ou **Nítida** (1920 px). Em cima aparecem quadros por segundo e a taxa de dados. O botão **?** explica os gestos.
 - **Processos:** todos os processos, com busca e ordem por memória ou CPU. Toque para encerrar.
 - **Eventos:** logins, bloqueios, comandos recebidos, apps que abriram ou fecharam.
 - **Ligar o PC:** quando o PC está offline aparece o botão de Wake-on-LAN. O app aprende o MAC na primeira conexão. Precisa estar ativado na BIOS e na placa de rede.

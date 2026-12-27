@@ -691,6 +691,7 @@ void VideoSession(HDESK desk, std::wstring name, Params prm) {
         std::vector<EncodedFrame> frames;
         auto start = Clock::now();
         auto lastEncode = start - std::chrono::seconds(10);
+        auto lastChange = start;
         auto lastDeskCheck = start;
         const auto interval = std::chrono::microseconds(1000000 / prm.fps);
         // Quadros que podem estar a caminho ao mesmo tempo (~1/3 de segundo de vídeo).
@@ -722,7 +723,10 @@ void VideoSession(HDESK desk, std::wstring name, Params prm) {
           bool key = g_wantKey.exchange(false);
           // Tela parada: não codifica de novo (economiza CPU), mas manda algo a cada segundo.
           bool same = !key && prev.size() == nv12.size() && memcmp(prev.data(), nv12.data(), nv12.size()) == 0;
-          if (!same || t0 - lastEncode > std::chrono::seconds(1)) {
+          if (!same) lastChange = t0;
+          // Depois de uma mudança, segue mandando quadros por 1 s: muitos celulares seguram alguns quadros
+          // no decodificador e só mostram a imagem nova quando chegam outros atrás dela.
+          if (!same || t0 - lastChange < std::chrono::seconds(1) || t0 - lastEncode > std::chrono::seconds(1)) {
             int64_t pts = std::chrono::duration_cast<std::chrono::microseconds>(t0 - start).count() * 10;
             frames.clear();
             if (!enc.Encode(nv12.data(), pts, key, &frames, &err)) {

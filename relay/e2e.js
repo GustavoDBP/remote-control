@@ -83,7 +83,7 @@ function http(method, path, signed) {
 function streamTest() {
   return new Promise((resolve) => {
     let buf = Buffer.alloc(0);
-    const r = { info: null, frames: 0, keyframes: 0, bytes: 0, error: null, firstFrameMs: 0 };
+    const r = { info: null, frames: 0, keyframes: 0, bytes: 0, error: null, firstFrameMs: 0, cursors: [], moved: null };
     const t0 = Date.now();
     let c = null;
     const done = () => {
@@ -110,6 +110,18 @@ function streamTest() {
           c.write(ack);
         } else if (type === 2) {
           r.info = JSON.parse(body.toString());
+          // Mexe o mouse do PC como o celular faria; o PC devolve onde o cursor ficou (mensagem 5).
+          setTimeout(() => {
+            r.moved = { x: 20000, y: 30000 };
+            const m = Buffer.alloc(7);
+            m[0] = 1;
+            m.writeUInt16BE(4, 1);
+            m.writeUInt16BE(r.moved.x, 3);
+            m.writeUInt16BE(r.moved.y, 5);
+            c.write(m);
+          }, 500);
+        } else if (type === 5) {
+          r.cursors.push({ x: body.readUInt16BE(0), y: body.readUInt16BE(2) });
         } else if (type === 3) {
           r.error = JSON.parse(body.toString()).message;
         }
@@ -155,6 +167,9 @@ async function main() {
       `primeiro quadro em ${v.firstFrameMs} ms, info ${JSON.stringify(v.info)}${v.error ? ', erro: ' + v.error : ''}`,
   );
   if (!v.frames) throw new Error('nenhum quadro de vídeo');
+  const last = v.cursors[v.cursors.length - 1];
+  const hit = last && v.moved && Math.abs(last.x - v.moved.x) < 400 && Math.abs(last.y - v.moved.y) < 400;
+  console.log(`mouse: pedido ${JSON.stringify(v.moved)}, cursor no PC ${JSON.stringify(v.cursors.slice(-3))} -> ${hit ? 'chegou' : 'NÃO chegou'}`);
   console.log('OK');
   ws.close();
   process.exit(0);

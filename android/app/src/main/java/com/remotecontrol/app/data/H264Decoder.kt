@@ -5,16 +5,18 @@ import android.media.MediaFormat
 import android.os.Build
 import android.view.Surface
 import java.nio.ByteBuffer
+import kotlin.concurrent.thread
 
 /**
  * Decodifica o vídeo H.264 do PC no chip do celular e desenha direto na [surface].
  * Começa no primeiro quadro-chave (que traz SPS e PPS). Se algo der errado, pede outro quadro-chave.
+ * Uma thread própria tira as imagens prontas do decodificador e mostra na hora, sem esperar o próximo quadro.
  */
 class H264Decoder(private val surface: Surface, private val onNeedKeyframe: () -> Unit) {
-    private var codec: MediaCodec? = null
+    @Volatile private var codec: MediaCodec? = null
+    private var output: Thread? = null
     private var width = 0
     private var height = 0
-    private val info = MediaCodec.BufferInfo()
 
     fun setSize(w: Int, h: Int) {
         if (w != width || h != height) {
@@ -34,13 +36,13 @@ class H264Decoder(private val surface: Surface, private val onNeedKeyframe: () -
                 return
             }
             codec = c
+            output = thread(name = "rc-decoder-out", isDaemon = true) { drainLoop(c) }
         }
         try {
             var idx = -1
             var tries = 0
             while (idx < 0 && tries < 25) {
                 idx = c.dequeueInputBuffer(10_000)
-                if (idx < 0) drain(c)
                 tries++
             }
             if (idx < 0) {
@@ -59,7 +61,6 @@ class H264Decoder(private val surface: Surface, private val onNeedKeyframe: () -
             }
             buf.put(data)
             c.queueInputBuffer(idx, 0, data.size, ptsUs, 0)
-            drain(c)
         } catch (e: Exception) {
             release()
             onNeedKeyframe()
@@ -67,45 +68,62 @@ class H264Decoder(private val surface: Surface, private val onNeedKeyframe: () -
     }
 
     fun release() {
-        codec?.let {
-            runCatching { it.stop() }
-            runCatching { it.release() }
-        }
+        val c = codec ?: return
         codec = null
+        // A thread de saída percebe em até 20 ms e para; aí o decodificador pode ser desligado.
+        output?.let { runCatching { it.join(300) } }
+        output = null
+        runCatching { c.stop() }
+        runCatching { c.release() }
     }
 
     private fun create(first: ByteArray): MediaCodec? {
         val (sps, pps) = findSpsPps(first) ?: return null
-        return try {
-            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
-            fmt.setByteBuffer("csd-0", ByteBuffer.wrap(sps))
-            fmt.setByteBuffer("csd-1", ByteBuffer.wrap(pps))
-            fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, width * height * 2)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            try {
-                c.configure(fmt, surface, null, 0)
-            } catch (e: Exception) {
-                // Alguns aparelhos recusam o modo de baixa latência: tenta sem ele.
-                c.reset()
-                fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 0)
-                c.configure(fmt, surface, null, 0)
-            }
-            c.start()
-            c
+        val c = try {
+            MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         } catch (e: Exception) {
-            null
+            return null
         }
+        // Primeiro com as opções de baixa latência; se o aparelho recusar, sem elas.
+        for (fast in listOf(true, false)) {
+            try {
+                c.configure(format(sps, pps, fast), surface, null, 0)
+                c.start()
+                return c
+            } catch (e: Exception) {
+                runCatching { c.reset() }
+            }
+        }
+        runCatching { c.release() }
+        return null
     }
 
-    private fun drain(c: MediaCodec) {
-        while (true) {
-            val o = c.dequeueOutputBuffer(info, 0)
-            when {
-                o >= 0 -> c.releaseOutputBuffer(o, true)
-                o == MediaCodec.INFO_TRY_AGAIN_LATER -> return
-                else -> Unit  // formato ou buffers mudaram: continua
+    private fun format(sps: ByteArray, pps: ByteArray, fast: Boolean): MediaFormat {
+        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+        fmt.setByteBuffer("csd-0", ByteBuffer.wrap(sps))
+        fmt.setByteBuffer("csd-1", ByteBuffer.wrap(pps))
+        fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, width * height * 2)
+        if (fast) {
+            // Sem isso, muitos decodificadores guardam vários quadros antes de mostrar o primeiro.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            fmt.setInteger(MediaFormat.KEY_PRIORITY, 0)  // tempo real
+            fmt.setInteger("vendor.qti-ext-dec-low-latency.enable", 1)      // Qualcomm
+            fmt.setInteger("vendor.qti-ext-dec-picture-order.enable", 1)    // Qualcomm: sai na ordem que entrou
+            fmt.setInteger("vendor.rtc-ext-dec-low-latency.enable", 1)      // Samsung Exynos
+        }
+        return fmt
+    }
+
+    /** Tira as imagens prontas e desenha na tela assim que saem. */
+    private fun drainLoop(c: MediaCodec) {
+        val info = MediaCodec.BufferInfo()
+        try {
+            while (codec === c) {
+                val o = c.dequeueOutputBuffer(info, 20_000)
+                if (o >= 0) c.releaseOutputBuffer(o, true)
             }
+        } catch (_: Exception) {
+            // Decodificador desligado ou com erro: o próximo quadro-chave recria.
         }
     }
 
